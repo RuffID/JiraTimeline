@@ -96,7 +96,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
                     active = flag.GetBoolean();
                 }
 
-                users.Add(new JiraUser(id, Required(row, "displayName"), AvatarUrl(row), active));
+                users.Add(new JiraUser(id, Required(row, "displayName"), AvatarUrl(row), active, AccountType(row)));
             }
         }
     }
@@ -190,7 +190,8 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
 
                 JsonElement author = log.GetProperty("author");
                 entries.Add(new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
-                    Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log), AvatarUrl(author)));
+                    Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log),
+                    AvatarUrl(author), AccountType(author)));
             }
 
             if (entries.Count == total)
@@ -218,12 +219,14 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
 
         string assignee = "Без исполнителя";
         string? avatar = null;
+        string? accountType = null;
         string account = "";
         if (fields.TryGetProperty("assignee", out JsonElement user) && user.ValueKind == JsonValueKind.Object)
         {
             account = Required(user, "accountId");
             assignee = Required(user, "displayName");
             avatar = AvatarUrl(user);
+            accountType = AccountType(user);
         }
 
         string priority = "Без приоритета";
@@ -243,7 +246,13 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
         return new Issue(key, Required(fields, "summary"), Required(fields.GetProperty("project"), "key"),
             Required(type, "name"), Required(status, "name"),
             priority, account, assignee, created, resolved, resolution is null, entries, color, priorityColor,
-            Optional(type, "id"), avatar);
+            Optional(type, "id"), avatar, accountType);
+    }
+
+    /// <summary>Извлекает тип аккаунта, если Jira передала его в профиле участника.</summary>
+    internal static string? AccountType(JsonElement user)
+    {
+        return Optional(user, "accountType");
     }
 
     /// <summary>Единый размер аватара во всех источниках данных пользователя.</summary>

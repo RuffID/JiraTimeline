@@ -18,7 +18,7 @@ public class JiraImportTests
 {
     private const string PROFILE = """{"accountId":"owner"}""";
     private const string USERS = """
-        [{"accountId":"owner","displayName":"Администратор","avatarUrls":{"48x48":"https://example.org/owner.png"}},
+        [{"accountId":"owner","accountType":"atlassian","displayName":"Администратор","avatarUrls":{"48x48":"https://example.org/owner.png"}},
          {"accountId":"bob","displayName":"Борис"}]
         """;
     private const string PROJECTS = """
@@ -38,7 +38,7 @@ public class JiraImportTests
             {"id":"1","started":"2026-03-01T23:00:00.000+0300","timeSpentSeconds":600,
              "comment":{"type":"doc","content":[{"type":"paragraph","content":[
                 {"type":"text","text":"WorklogBody"},{"type":"hardBreak"},{"type":"mention","attrs":{"text":"@bob"}}]}]},
-             "author":{"accountId":"anna","displayName":"Анна","avatarUrls":{"48x48":"https://example.org/avatar.png"}}}
+             "author":{"accountId":"anna","accountType":"customer","displayName":"Анна","avatarUrls":{"48x48":"https://example.org/avatar.png"}}}
           ]}
         }}],"isLast":false,"nextPageToken":"a+b"}
         """;
@@ -51,7 +51,7 @@ public class JiraImportTests
     private const string LAST = """
         {"issues":[{"key":"ABC-2","fields":{
           "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug","id":"10001"},
-          "status":{"name":"Готово"},"assignee":{"accountId":"bob","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
+          "status":{"name":"Готово"},"assignee":{"accountId":"bob","accountType":"app","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
           "created":"2026-03-01T09:00:00Z","resolutiondate":null,
           "statuscategorychangedate":"2026-03-02T09:00:00Z","worklog":{"startAt":0,"total":0,"worklogs":[]}
         }}],"isLast":true}
@@ -76,10 +76,10 @@ public class JiraImportTests
         // Assert
         Assert.NotNull(store.Saved);
         Assert.Equal(4, store.Users.Count);
-        Assert.Contains(new JiraUser("owner", "Администратор", "https://example.org/owner.png"), store.Users);
+        Assert.Contains(new JiraUser("owner", "Администратор", "https://example.org/owner.png", AccountType: "atlassian"), store.Users);
         Assert.Contains(new JiraUser("inactive", "Олег", null, false), store.Users);
-        Assert.Contains(new JiraUser("bob", "Борис", "https://example.org/bob.png"), store.Users);
-        Assert.Contains(new JiraUser("anna", "Анна", "https://example.org/avatar.png"), store.Users);
+        Assert.Contains(new JiraUser("bob", "Борис", "https://example.org/bob.png", AccountType: "app"), store.Users);
+        Assert.Contains(new JiraUser("anna", "Анна", "https://example.org/avatar.png", AccountType: "customer"), store.Users);
         Assert.Equal(2, store.Saved.Issues.Count);
         Issue task = store.Saved.Issues[0];
         Assert.Equal(4200, task.Entries.Sum(item => item.Seconds));
@@ -94,6 +94,7 @@ public class JiraImportTests
         Assert.Equal("10001", store.Saved.Issues[1].TypeId);
         Assert.Equal("https://example.org/bob.png", store.Saved.Issues[1].AssigneeAvatarUrl);
         string json = JsonSerializer.Serialize(store.Saved);
+        Assert.DoesNotContain("AccountType", json);
         Assert.DoesNotContain("bob.png", json);
         Assert.DoesNotContain("owner.png", json);
         Assert.DoesNotContain("avatar.png", json);

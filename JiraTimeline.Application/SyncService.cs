@@ -75,7 +75,8 @@ public class SyncService(
         {
             if (issue.AssigneeId.Length > 0)
             {
-                Include(new JiraUser(issue.AssigneeId, issue.Assignee, issue.AssigneeAvatarUrl));
+                Include(new JiraUser(issue.AssigneeId, issue.Assignee, issue.AssigneeAvatarUrl,
+                    AccountType: issue.AssigneeAccountType));
             }
         }
 
@@ -83,7 +84,8 @@ public class SyncService(
         {
             TimeEntry latest = group.MaxBy(entry => entry.Started)!;
             TimeEntry? avatar = group.Where(entry => !string.IsNullOrWhiteSpace(entry.AvatarUrl)).MaxBy(entry => entry.Started);
-            Include(new JiraUser(latest.AuthorId, latest.Author, avatar?.AvatarUrl));
+            TimeEntry? typed = group.Where(entry => entry.AuthorAccountType != null).MaxBy(entry => entry.Started);
+            Include(new JiraUser(latest.AuthorId, latest.Author, avatar?.AvatarUrl, AccountType: typed?.AuthorAccountType));
         }
 
         return users.Values;
@@ -93,11 +95,20 @@ public class SyncService(
             if (!users.TryGetValue(candidate.AccountId, out JiraUser? current))
             {
                 users.Add(candidate.AccountId, candidate);
+                return;
             }
-            else if (string.IsNullOrWhiteSpace(current.AvatarUrl) && !string.IsNullOrWhiteSpace(candidate.AvatarUrl))
+
+            if (string.IsNullOrWhiteSpace(current.AvatarUrl) && !string.IsNullOrWhiteSpace(candidate.AvatarUrl))
             {
-                users[candidate.AccountId] = current with { AvatarUrl = candidate.AvatarUrl };
+                current = current with { AvatarUrl = candidate.AvatarUrl };
             }
+
+            if (current.AccountType is null && candidate.AccountType is not null)
+            {
+                current = current with { AccountType = candidate.AccountType };
+            }
+
+            users[candidate.AccountId] = current;
         }
     }
 }

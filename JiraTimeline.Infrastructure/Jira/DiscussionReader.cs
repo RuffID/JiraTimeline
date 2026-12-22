@@ -52,6 +52,7 @@ public class DiscussionReader(IHttpApiClient client) : IDiscussionSource
             string? author = null;
             string? authorId = null;
             string? avatar = null;
+            string? accountType = null;
             if (row.TryGetProperty("author", out JsonElement user) && user.ValueKind == JsonValueKind.Object)
             {
                 if (user.TryGetProperty("displayName", out JsonElement displayName))
@@ -63,6 +64,7 @@ public class DiscussionReader(IHttpApiClient client) : IDiscussionSource
                 {
                     authorId = account.GetString();
                     avatar = JiraReader.AvatarUrl(user);
+                    accountType = JiraReader.AccountType(user);
                 }
             }
 
@@ -74,7 +76,7 @@ public class DiscussionReader(IHttpApiClient client) : IDiscussionSource
             }
 
             items.Add(new IssueComment(id, author ?? "Неизвестный автор", created, updated,
-                WorklogText.Read(row, "body") ?? "", authorId, avatar));
+                WorklogText.Read(row, "body") ?? "", authorId, avatar, accountType));
         }
 
         if (items.Count == 0 && start < total || items.Count > 0 && items.Count > total - start)

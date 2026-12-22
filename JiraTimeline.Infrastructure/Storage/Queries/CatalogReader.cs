@@ -46,7 +46,7 @@ public class CatalogReader(
         List<IssueLabels> labels = await tasks.Select(task => new IssueLabels(task.Type, task.TypeId,
             task.Priority, task.PriorityColor, task.Status, task.StatusColor)).Distinct().ToListAsync(ct);
         return new ReportIndex(assigned.Sum(item => item.Count), authors.Sum(item => item.Count),
-            await users.CountAsync(ct), assigned.Any(item => item.Id == ""), people.Values.ToList(), labels);
+            await People(site).CountAsync(ct), assigned.Any(item => item.Id == ""), people.Values.ToList(), labels);
     }
 
     /// <summary>Сортирует и ограничивает строки до проекции в контракт ответа.</summary>
@@ -56,7 +56,7 @@ public class CatalogReader(
         IQueryable<IssueRow> tasks = Tasks(site);
         if (kind == "user")
         {
-            IQueryable<AvatarRow> users = profiles.Query(asNoTracking: true).Where(row => row.Site == site);
+            IQueryable<AvatarRow> users = People(site);
             if (query.Length > 0)
             {
                 users = users.Where(row => (row.DisplayName ?? row.Id).ToLower().Contains(query));
@@ -90,6 +90,13 @@ public class CatalogReader(
         return new CatalogPage(await tasks.CountAsync(ct), await tasks.OrderBy(row => row.Key).Skip(offset)
             .Take(PAGE_SIZE).Select(row => new CatalogItem(row.Key, row.Summary, row.TypeId, row.Type,
                 row.Status, row.StatusColor, null, null, 0, null)).ToListAsync(ct));
+    }
+
+    /// <summary>В справочнике показываем только личные аккаунты Jira и клиентов Service Management.</summary>
+    private IQueryable<AvatarRow> People(string site)
+    {
+        return profiles.Query(asNoTracking: true).Where(row => row.Site == site)
+            .Where(row => row.AccountType == "atlassian" || row.AccountType == "customer");
     }
 
     /// <summary>Ограничивает все выборки привязанным сайтом.</summary>

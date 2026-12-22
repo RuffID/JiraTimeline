@@ -223,6 +223,69 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.All(first.Issues, issue => Assert.Null(Assert.Single(issue.Entries).Comment));
     }
 
+    /// <summary>Старый профиль сохраняется при миграции и попадает в справочник после уточнения типа.</summary>
+    [Fact]
+    public async Task CatalogRequiresKnownPersonalAccount()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        ReportWindow window = new(db.Now, db.Now.AddDays(1), true, 0, Guid.Empty);
+        JiraUser unknown = new("u", "Alex", null, true);
+
+        await db.RunAsync<TimelineContext>(async context =>
+        {
+            await context.Database.MigrateAsync("20261222062012_TrackReportPublication", _ct);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "AuthorAvatars" ("Id", "Site", "DisplayName", "Active", "Retry")
+                VALUES ('u', {SITE}, 'Alex', TRUE, FALSE)
+                """, _ct);
+        });
+
+        // Act
+        await db.InitializeAsync(SITE);
+        AvatarRow original = await db.ReadAsync<TimelineContext, AvatarRow>(context =>
+            context.Set<AvatarRow>().SingleAsync(_ct));
+
+        // Assert
+        Assert.Equal("u", original.Id);
+        Assert.Equal("Alex", original.DisplayName);
+        Assert.True(original.Active);
+        Assert.Null(original.AccountType);
+
+        // Act
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(Snapshot(db.Now), [unknown], _ct));
+        CatalogPage page = await db.ReadAsync<IReportStore, CatalogPage>(
+            store => store.CatalogAsync(SITE, "user", "", 0, _ct));
+        Report report = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct, window));
+
+        // Assert
+        Assert.Empty(page.Items);
+        Assert.Equal(0, page.Count);
+        Assert.NotNull(report.Index);
+        Assert.Equal(0, report.Index.Users);
+        Assert.Equal(new Participant("u", "Alex", 1, 1, true), Assert.Single(report.Index.Participants));
+
+        // Act
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(Snapshot(db.Now),
+            [unknown with { AccountType = "atlassian" }], _ct));
+        await db.RunAsync<IUserStore>(store => store.SaveAuthorsAsync(SITE, [unknown], _ct));
+        CatalogPage updated = await db.ReadAsync<IReportStore, CatalogPage>(
+            store => store.CatalogAsync(SITE, "user", "", 0, _ct));
+
+        // Assert
+        Assert.Equal("u", Assert.Single(updated.Items).Key);
+
+        // Act
+        await db.RunAsync<IUserStore>(store => store.SaveAuthorsAsync(SITE,
+            [unknown with { AccountType = "app" }], _ct));
+        CatalogPage apps = await db.ReadAsync<IReportStore, CatalogPage>(
+            store => store.CatalogAsync(SITE, "user", "Alex", 0, _ct));
+
+        // Assert
+        Assert.Empty(apps.Items);
+        Assert.Equal(0, apps.Count);
+    }
+
     /// <summary>Справочники фильтруют задачи, списания и пользователей, сохраняя общее число совпадений.</summary>
     [Fact]
     public async Task SearchesCatalogAndGuardsCommentUpdates()
@@ -230,7 +293,13 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         // Arrange
         await using TimelineDatabase db = new(fixture);
         Report report = Snapshot(db.Now);
-        JiraUser[] users = [new("u", "Alex", null), new("b", "Alex B", null, true)];
+        JiraUser[] users =
+        [
+            new("u", "Alex", null, false, "atlassian"),
+            new("bot", "Alex A", null, true, "app"),
+            new("b", "Alex B", null, true, "customer"),
+            new("service", "Alex C", null, true, "service_account")
+        ];
 
         await db.InitializeAsync(SITE);
         await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(report, users, _ct));
@@ -238,6 +307,8 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         // Act
         CatalogPage people = await db.ReadAsync<IReportStore, CatalogPage>(
             store => store.CatalogAsync(SITE, "user", "ALEX", 1, _ct));
+        Report dashboard = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct,
+            new ReportWindow(db.Now, db.Now.AddDays(1), true, 0, Guid.Empty)));
         CatalogPage tasks = await db.ReadAsync<IReportStore, CatalogPage>(
             store => store.CatalogAsync(SITE, "issue", "SIGN", 0, _ct));
         CatalogPage logs = await db.ReadAsync<IReportStore, CatalogPage>(
@@ -245,6 +316,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
 
         // Assert
         Assert.Equal(2, people.Count);
+        Assert.Equal(2, dashboard.Index?.Users);
         Assert.Equal("b", Assert.Single(people.Items).Key);
         Assert.Equal("Design", Assert.Single(tasks.Items).Name);
         Assert.Equal(900, Assert.Single(logs.Items).Seconds);

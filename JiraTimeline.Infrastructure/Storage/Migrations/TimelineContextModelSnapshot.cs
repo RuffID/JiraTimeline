@@ -27,6 +27,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("text");
 
+                    b.Property<string>("AccountType")
+                        .HasColumnType("text");
+
                     b.Property<bool?>("Active")
                         .HasColumnType("boolean");
 

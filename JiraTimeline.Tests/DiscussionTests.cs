@@ -97,7 +97,7 @@ public class DiscussionTests
         // Arrange
         using Replies replies = new("""
             {"startAt":0,"total":3,"comments":[
-              {"id":"3","author":{"accountId":"only","displayName":"Иван"},"created":"2026-03-19T13:40:00Z"},
+              {"id":"3","author":{"accountId":"only","accountType":"app","displayName":"Иван"},"created":"2026-03-19T13:40:00Z"},
               {"id":"2","author":{"accountId":"only","displayName":"И."},"created":"2026-03-19T12:40:00Z"},
               {"id":"1","author":{"displayName":"Гость"},"created":"2026-03-19T11:40:00Z"}]}
             """);
@@ -110,7 +110,8 @@ public class DiscussionTests
 
         // Assert
         Assert.NotNull(result.Data);
-        Assert.Equal(new JiraUser("only", "Иван", null), Assert.Single(store.Authors));
+        Assert.Equal(new JiraUser("only", "Иван", null, AccountType: "app"), Assert.Single(store.Authors));
+        Assert.DoesNotContain("AccountType", JsonSerializer.Serialize(result.Data));
     }
 
     /// <summary>Закрывает доступ гостям и не делает запросов вне текущего отчёта.</summary>

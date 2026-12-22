@@ -26,7 +26,8 @@ public class ProfileWriter(
 
         Dictionary<string, AvatarRow> existing = await rows.Select(row => new AvatarRow
         {
-            Id = row.Id, Site = row.Site, DisplayName = row.DisplayName, Url = row.Url, Active = row.Active
+            Id = row.Id, Site = row.Site, DisplayName = row.DisplayName, Url = row.Url, Active = row.Active,
+            AccountType = row.AccountType
         }).ToDictionaryAsync(row => row.Id, ct);
         List<AvatarRow> added = [];
         foreach (JiraUser user in users)
@@ -36,7 +37,7 @@ public class ProfileWriter(
                 added.Add(new AvatarRow
                 {
                     Id = user.AccountId, Site = site, DisplayName = user.DisplayName,
-                    Url = user.AvatarUrl, Active = user.Active
+                    Url = user.AvatarUrl, Active = user.Active, AccountType = user.AccountType
                 });
                 continue;
             }
@@ -60,7 +61,9 @@ public class ProfileWriter(
         }
 
         bool? active = user.Active ?? saved.Active;
-        if (saved.DisplayName == user.DisplayName && saved.Url == url && saved.Active == active)
+        string? accountType = user.AccountType ?? saved.AccountType;
+        if (saved.DisplayName == user.DisplayName && saved.Url == url && saved.Active == active
+            && saved.AccountType == accountType)
         {
             return;
         }
@@ -68,6 +71,7 @@ public class ProfileWriter(
         EntityEntry<AvatarRow> entry = context.Attach(saved);
         saved.DisplayName = user.DisplayName;
         saved.Active = active;
+        saved.AccountType = accountType;
         if (saved.Url != url)
         {
             saved.Url = url;

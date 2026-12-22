@@ -11,5 +11,9 @@ public class AvatarRow
     public string? MediaType { get; set; }
     public DateTimeOffset? Checked { get; set; }
     public bool? Active { get; set; }
+
+    /// <summary>Тип учётной записи из Jira. У старых профилей неизвестен до обновления.</summary>
+    public string? AccountType { get; set; }
+
     public bool Retry { get; set; }
 }

@@ -35,7 +35,8 @@ public class DiscussionService(
             .Where(comment => !string.IsNullOrWhiteSpace(comment.AuthorId))
             .GroupBy(comment => comment.AuthorId!)
             .Select(group => group.MaxBy(comment => comment.Created)!)
-            .Select(comment => new JiraUser(comment.AuthorId!, comment.Author, comment.AvatarUrl))
+            .Select(comment => new JiraUser(comment.AuthorId!, comment.Author, comment.AvatarUrl,
+                AccountType: comment.AuthorAccountType))
             .ToList();
 
         if (authors.Count > 0)

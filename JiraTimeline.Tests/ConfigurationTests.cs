@@ -121,9 +121,11 @@ public class ConfigurationTests
         Assert.Contains(migrations, id => id.EndsWith("_AddJiraIcons", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_StoreJiraUsers", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_TrackReportPublication", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_StoreJiraAccountType", StringComparison.Ordinal));
         Assert.True(context.Model.FindEntityType(typeof(PublicationRow))?.FindProperty(nameof(PublicationRow.Version))?.IsConcurrencyToken);
         Assert.NotNull(context.Model.FindEntityType(typeof(ScheduleRow))?.FindProperty(nameof(ScheduleRow.LastSuccess)));
         Assert.True(users?.FindProperty(nameof(AvatarRow.Active))?.IsNullable);
+        Assert.True(users?.FindProperty(nameof(AvatarRow.AccountType))?.IsNullable);
         Assert.False(users?.FindProperty(nameof(AvatarRow.Retry))?.IsNullable);
         Assert.NotNull(users?.FindProperty(nameof(AvatarRow.DisplayName)));
         Assert.True(users.FindProperty(nameof(AvatarRow.Url))?.IsNullable);
