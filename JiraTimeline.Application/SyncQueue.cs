@@ -10,7 +10,8 @@ public class SyncQueue
     private SyncState _state = new(false, 0, null, 0);
 
     /// <summary>Принимает запрос только после завершения предыдущей загрузки.</summary>
-    public ServiceResult<SyncState> Start(bool projectsOnly = false, DateOnly? scheduledFor = null, Guid? restoreVersion = null)
+    public ServiceResult<SyncState> Start(bool projectsOnly = false, DateOnly? scheduledFor = null,
+        Guid? restoreVersion = null, bool full = false)
     {
         lock (_gate)
         {
@@ -22,7 +23,8 @@ public class SyncQueue
             _state = new SyncState(true, 0, null, _state.Revision, projectsOnly, scheduledFor.HasValue)
             {
                 ScheduledFor = scheduledFor,
-                RestoreVersion = restoreVersion
+                RestoreVersion = restoreVersion,
+                Full = full
             };
             _signal.Release();
             return ServiceResult<SyncState>.Success(_state);
@@ -45,6 +47,15 @@ public class SyncQueue
         }
     }
 
+    /// <summary>Отмечает режим задания после проверки даты полной сверки.</summary>
+    public void SetMode(bool full)
+    {
+        lock (_gate)
+        {
+            _state = _state with { Full = full, Incremental = !full };
+        }
+    }
+
     /// <summary>Показывает переход от загрузки проектов к загрузке задач.</summary>
     public void ProjectsLoaded(int projects)
     {
@@ -60,6 +71,15 @@ public class SyncQueue
         lock (_gate)
         {
             _state = _state with { Count = count };
+        }
+    }
+
+    /// <summary>Сообщает о завершённой проверке, даже когда данные отчёта не изменились.</summary>
+    public void Published(DateTimeOffset? checkedAt)
+    {
+        lock (_gate)
+        {
+            _state = _state with { CheckedAt = checkedAt };
         }
     }
 

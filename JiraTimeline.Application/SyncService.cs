@@ -6,13 +6,14 @@ namespace JiraTimeline.Application;
 /// <summary>Отмечает плановую попытку и передаёт на публикацию только полностью прочитанные данные.</summary>
 public class SyncService(
     IJiraSource source,
+    IReportStore store,
     IReportPublisher publisher,
     IScheduleStore schedule,
     SyncQueue queue,
     TimeProvider clock,
     ILogger<SyncService> logger)
 {
-    /// <summary>Публикует только целый отчёт. Команду принимает защищённая очередь.</summary>
+    /// <summary>Фиксирует начало прохода только при успешной публикации всех его частей.</summary>
     public async Task RunAsync(CancellationToken ct, bool projectsOnly = false)
     {
         SyncState job = queue.Current();
@@ -32,30 +33,79 @@ public class SyncService(
             return;
         }
 
-        IReadOnlyList<JiraProject> projects = await source.ReadProjectsAsync(ct);
-        queue.ProjectsLoaded(projects.Count);
         if (projectsOnly)
         {
-            await publisher.SaveProjectsAsync(source.Site, projects, ct);
-            logger.LogInformation("Справочник проектов Jira загружен. Проектов {Projects}", projects.Count);
+            IReadOnlyList<JiraProject> initial = await source.ReadProjectsAsync(ct);
+            queue.ProjectsLoaded(initial.Count);
+            await publisher.SaveProjectsAsync(source.Site, initial, ct);
+            logger.LogInformation("Справочник проектов Jira загружен. Проектов {Projects}", initial.Count);
             return;
         }
 
-        IReadOnlyList<JiraUser> directory = await source.ReadUsersAsync(ct);
-        List<Issue> issues = [];
-        await foreach (Issue issue in source.ReadAsync(ct))
+        DateTimeOffset started = clock.GetUtcNow();
+        SyncCheckpoint? previous = await store.CheckpointAsync(source.Site, ct);
+        if (job.Full || previous?.Started > started || started - previous?.Full >= TimeSpan.FromDays(7))
         {
-            issues.Add(issue);
+            previous = null;
+        }
+
+        queue.SetMode(previous is null);
+        IReadOnlyList<JiraProject>? projects = null;
+        IReadOnlyList<JiraUser> directory = [];
+        if (previous is null || started - previous.Directory >= TimeSpan.FromDays(1))
+        {
+            projects = await source.ReadProjectsAsync(ct);
+            queue.ProjectsLoaded(projects.Count);
+            directory = await source.ReadUsersAsync(ct);
+        }
+
+        List<Issue> issues = [];
+        List<Issue>? originals = null;
+        SyncCheckpoint checkpoint;
+        IReadOnlyCollection<JiraUser> users;
+        if (previous is null)
+        {
+            await foreach (Issue issue in source.ReadAsync(ct))
+            {
+                issues.Add(issue);
+                queue.Progress(issues.Count);
+            }
+
+            checkpoint = new SyncCheckpoint(started, started, started);
+            users = CollectUsers(directory, issues, issues.SelectMany(issue => issue.Entries));
+        }
+        else
+        {
+            // Журналы списаний не содержат последнюю минуту, а поиск Jira индексируется с задержкой.
+            JiraChanges changes = await source.ChangesAsync(previous.Started.AddMinutes(-5), ct);
+            List<Issue> existing = await store.AffectedAsync(source.Site, changes, ct);
+            (issues, originals) = await IssueMerge.ApplyAsync(changes, existing, source, ct);
             queue.Progress(issues.Count);
+
+            // Сохранённые в отчёте старые имена не должны подменять свежие профили Jira.
+            HashSet<string?> known = existing.Select(issue => issue.JiraId).ToHashSet();
+            IEnumerable<TimeEntry> fresh = issues.Where(issue => !known.Contains(issue.JiraId))
+                .SelectMany(issue => issue.Entries);
+            IEnumerable<TimeEntry> updates = changes.Worklogs.Where(pair => known.Contains(pair.Key)
+                && !changes.Reopened.Contains(pair.Key)).SelectMany(pair => pair.Value);
+            users = CollectUsers(directory, changes.Completed, fresh.Concat(updates));
+
+            DateTimeOffset directoryStarted = previous.Directory;
+            if (projects is not null)
+            {
+                directoryStarted = started;
+            }
+
+            checkpoint = new SyncCheckpoint(started, previous.Full, directoryStarted);
         }
 
         Report report = new(source.Site, clock.GetUtcNow(), issues, projects)
         {
             ScheduledFor = job.ScheduledFor
         };
-        IReadOnlyCollection<JiraUser> users = CollectUsers(directory, issues);
 
-        await publisher.ReplaceAsync(report, users, ct);
+        await publisher.PublishAsync(new ImportBatch(report, users, checkpoint, originals, previous?.Started), ct);
+        queue.Published(report.Updated);
 
         string initiator = "Администратор";
         if (job.Scheduled)
@@ -63,12 +113,13 @@ public class SyncService(
             initiator = "Планировщик";
         }
 
-        logger.LogInformation("{Initiator} обновил отчёт. Проектов {Projects}, пользователей {Users}, задач {Count}, списаний {Entries}",
-            initiator, projects.Count, users.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
+        logger.LogInformation("{Initiator} обновил отчёт. Полный импорт {Full}, получено проектов {Projects}, профилей {Users}, записано задач {Count}, списаний {Entries}",
+            initiator, previous is null, projects?.Count, users.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
     }
 
     /// <summary>Дополняет справочник участниками задач, сохраняя приоритет профиля из Jira.</summary>
-    private static IReadOnlyCollection<JiraUser> CollectUsers(IReadOnlyList<JiraUser> directory, List<Issue> issues)
+    private static IReadOnlyCollection<JiraUser> CollectUsers(IReadOnlyList<JiraUser> directory,
+        IReadOnlyList<Issue> issues, IEnumerable<TimeEntry> entries)
     {
         Dictionary<string, JiraUser> users = directory.ToDictionary(user => user.AccountId);
         foreach (Issue issue in issues)
@@ -80,7 +131,7 @@ public class SyncService(
             }
         }
 
-        foreach (var group in issues.SelectMany(issue => issue.Entries).GroupBy(entry => entry.AuthorId))
+        foreach (var group in entries.GroupBy(entry => entry.AuthorId))
         {
             TimeEntry latest = group.MaxBy(entry => entry.Started)!;
             TimeEntry? avatar = group.Where(entry => !string.IsNullOrWhiteSpace(entry.AvatarUrl)).MaxBy(entry => entry.Started);

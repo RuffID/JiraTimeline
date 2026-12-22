@@ -12,6 +12,7 @@ public class IssueRowMapping : IEntityTypeConfiguration<IssueRow>
     {
         builder.ToTable("Issues");
         builder.HasKey(row => row.Key);
+        builder.HasIndex(row => row.JiraId).IsUnique();
         builder.HasIndex(row => row.Resolved);
         builder.HasMany(row => row.Entries).WithOne().HasForeignKey("IssueKey")
             .IsRequired().OnDelete(DeleteBehavior.Cascade);

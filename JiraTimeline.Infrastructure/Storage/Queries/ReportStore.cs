@@ -19,6 +19,38 @@ public class ReportStore(
     CatalogReader directory,
     IUnitOfWorkContext<TimelineContext> unit) : IReportStore
 {
+    /// <inheritdoc />
+    public Task<SyncCheckpoint?> CheckpointAsync(string site, CancellationToken ct)
+    {
+        return imports.Query(asNoTracking: true)
+            .Where(row => row.Site == site && row.SyncStarted != null && row.FullStarted != null && row.DirectoryStarted != null)
+            .Select(row => new SyncCheckpoint(row.SyncStarted!.Value, row.FullStarted!.Value, row.DirectoryStarted!.Value))
+            .SingleOrDefaultAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<List<Issue>> AffectedAsync(string site, JiraChanges changes, CancellationToken ct)
+    {
+        string[] ids = changes.Completed.Select(issue => issue.JiraId!).Concat(changes.Reopened)
+            .Concat(changes.Worklogs.Keys).Distinct().ToArray();
+        string[] logs = changes.Worklogs.Values.SelectMany(items => items).Select(entry => entry.Id)
+            .Concat(changes.Deleted).ToArray();
+        if (ids.Length == 0 && logs.Length == 0)
+        {
+            return [];
+        }
+
+        return await imports.Query(asNoTracking: true).Where(row => row.Site == site)
+            .SelectMany(row => row.Issues)
+            .Where(issue => ids.Contains(issue.JiraId!) || issue.Entries.Any(entry => logs.Contains(entry.Id)))
+            .Select(issue => new Issue(issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
+                issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
+                issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
+                    entry.AuthorId, entry.Author, entry.Comment, null, null)).ToList(),
+                issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null) { JiraId = issue.JiraId })
+            .ToListAsync(ct);
+    }
+
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
     public static Expression<Func<ImportRow, Report>> Summary(ReportWindow? window)
     {

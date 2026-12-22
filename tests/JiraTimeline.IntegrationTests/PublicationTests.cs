@@ -27,8 +27,9 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         await db.RunAsync<TimelineContext>(async context =>
         {
             await context.Database.MigrateAsync("20261222050206_StoreJiraUsers", _ct);
-            context.Add(new ImportRow { Site = SITE.ToUpperInvariant(), Updated = db.Now });
-            await context.SaveChangesAsync(_ct);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Imports" ("Id", "Site", "Updated") VALUES (1, {SITE.ToUpperInvariant()}, {db.Now})
+                """, _ct);
         });
 
         // Act
@@ -42,6 +43,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.IsType<InvalidOperationException>(error);
         Report report = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
         Assert.Equal(db.Now, report.Updated);
+        Assert.Null(await db.ReadAsync<IReportStore, SyncCheckpoint?>(store => store.CheckpointAsync(SITE, _ct)));
         Assert.NotEqual(Guid.Empty, first);
         Assert.Equal(first, report.Version);
         Assert.Equal(new DailySchedule(false, new TimeOnly(3, 0), null),

@@ -165,7 +165,7 @@ public class PublicationTests
         JiraReader source = new(new HttpApiClient(http, NullLogger<HttpApiClient>.Instance), Options.Create(options));
         Report previous = new(options.Site, DateTimeOffset.UnixEpoch, [], []);
         ReportStoreStub store = new() { Saved = previous };
-        SyncService sync = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, NullLogger<SyncService>.Instance);
+        SyncService sync = new(source, store, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, NullLogger<SyncService>.Instance);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => sync.RunAsync(TestContext.Current.CancellationToken));
@@ -208,7 +208,7 @@ public class PublicationTests
         Assert.Equal(ServiceError.Busy, busy.Error);
 
         // Act
-        SyncService sync = new(source, store, new ScheduleStub(), queue, TimeProvider.System, NullLogger<SyncService>.Instance);
+        SyncService sync = new(source, store, store, new ScheduleStub(), queue, TimeProvider.System, NullLogger<SyncService>.Instance);
         await sync.RunAsync(ct, await queue.WaitAsync(ct));
         queue.Complete(null);
         queue.Start();

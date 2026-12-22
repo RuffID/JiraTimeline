@@ -38,10 +38,11 @@ public class ReportPublisher(
     }
 
     /// <inheritdoc />
-    public async Task ReplaceAsync(Report report, IReadOnlyCollection<JiraUser> users, CancellationToken ct)
+    public async Task PublishAsync(ImportBatch batch, CancellationToken ct)
     {
+        Report report = batch.Report;
         await using ITransaction transaction = await unit.BeginAsync(ct);
-        await reports.StageReportAsync(report, ct);
+        await reports.StageReportAsync(batch, ct);
         if (report.ScheduledFor is DateOnly day)
         {
             await reports.MarkSuccessAsync(day, clock.GetUtcNow(), ct);
@@ -49,7 +50,13 @@ public class ReportPublisher(
 
         // Отправляем большой граф до входа в критическую секцию, сохраняя возможность отката.
         await unit.SaveChangesAsync(ct);
-        await CommitProfilesAsync(transaction, report.Site, users, true, ct);
+        if (batch.Users.Count == 0)
+        {
+            await transaction.CommitAsync(ct);
+            return;
+        }
+
+        await CommitProfilesAsync(transaction, report.Site, batch.Users, report.Projects is not null, ct);
     }
 
     /// <inheritdoc />

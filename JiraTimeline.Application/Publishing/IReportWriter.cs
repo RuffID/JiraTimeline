@@ -8,8 +8,8 @@ public interface IReportWriter
     /// <summary>Обновляет версию, каталог и ключи иконок проектов.</summary>
     Task StageProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct);
 
-    /// <summary>Архивирует текущий снимок и подготавливает новый отчёт вместе с каталогом.</summary>
-    Task StageReportAsync(Report report, CancellationToken ct);
+    /// <summary>Архивирует предыдущую версию и применяет полную или частичную публикацию.</summary>
+    Task StageReportAsync(ImportBatch batch, CancellationToken ct);
 
     /// <summary>Записывает успешный день и момент завершения планового импорта.</summary>
     Task MarkSuccessAsync(DateOnly day, DateTimeOffset completed, CancellationToken ct);

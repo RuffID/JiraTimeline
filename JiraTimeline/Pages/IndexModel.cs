@@ -135,9 +135,9 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Ставит обновление в очередь.</summary>
-    public JsonResult OnPostSync()
+    public JsonResult OnPostSync(bool full = false)
     {
-        return dashboard.Start(User).ToJson();
+        return dashboard.Start(User, full).ToJson();
     }
 
     /// <summary>Возвращает состояние фонового обновления.</summary>

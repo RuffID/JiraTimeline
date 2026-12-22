@@ -22,7 +22,7 @@ public class JiraResponseTests
     [InlineData("""{"issues":[],"isLast":false}""", 1, "Нет курсора")]
     [InlineData("""{"issues":[],"nextPageToken":"a+b"}""", 2, "Повтор курсора")]
     [InlineData("""
-        {"issues":[{"key":"P-1","fields":{"created":"2026-03-10T00:00:00Z","resolutiondate":"2026-03-01T00:00:00Z",
+        {"issues":[{"id":"101","key":"P-1","fields":{"created":"2026-03-10T00:00:00Z","resolutiondate":"2026-03-01T00:00:00Z",
         "worklog":{"startAt":0,"total":0,"worklogs":[]}}}]}
         """, 1, "раньше создания")]
     public async Task RejectsBrokenSearch(string body, int requests, string reason)

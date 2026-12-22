@@ -9,17 +9,26 @@ using Microsoft.Extensions.Options;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает курсор поиска и отдельную пагинацию worklog независимо друг от друга.</summary>
-public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : IJiraSource
+public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
+    PriorityCache? cache = null, TimeProvider? clock = null) : IJiraSource
 {
-    private const string FIELDS = "summary,project,issuetype,status,priority,assignee,created,resolutiondate,statuscategorychangedate,worklog";
+    private const string FIELDS = "summary,project,issuetype,status,priority,assignee,created,resolutiondate,statuscategorychangedate";
+    private bool _authenticated;
     public string Site => options.Value.Site;
+
+    /// <summary>Исключает анонимную выдачу Jira при недействительном токене.</summary>
+    private async Task AuthenticateAsync(CancellationToken ct)
+    {
+        JsonElement profile = await GetAsync("myself", ct);
+        _ = Required(profile, "accountId");
+        _authenticated = true;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<JiraProject>> ReadProjectsAsync(CancellationToken ct)
     {
-        // Поиск может вернуть анонимный результат даже с недействительным токеном.
-        JsonElement profile = await GetAsync("myself", ct);
-        _ = Required(profile, "accountId");
+        await AuthenticateAsync(ct);
+        cache?.Clear();
 
         List<JiraProject> projects = [];
         HashSet<string> ids = [];
@@ -105,12 +114,69 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
     public async IAsyncEnumerable<Issue> ReadAsync([EnumeratorCancellation] CancellationToken ct)
     {
         const string JQL = "statusCategory = Done AND created <= now() ORDER BY created ASC, key ASC";
-        string search = $"search/jql?maxResults=100&fields={FIELDS}&jql=" + Uri.EscapeDataString(JQL);
+        HashSet<string> entries = [];
+        PriorityPalette palette = new(client, cache);
+        await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
+        {
+            string key = Required(row, "key");
+            JsonElement fields = row.GetProperty("fields");
+            List<TimeEntry> logs = await ReadEntriesAsync(key, fields, entries, ct);
+            string? color = await palette.FindAsync(fields, ct);
+            Issue issue = ParseIssue(key, fields, logs, color);
+            yield return issue with { JiraId = Required(row, "id") };
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<JiraChanges> ChangesAsync(DateTimeOffset since, CancellationToken ct)
+    {
+        if (!_authenticated)
+        {
+            await AuthenticateAsync(ct);
+        }
+
+        // Относительный интервал не зависит от часового пояса профиля Jira.
+        TimeSpan elapsed = (clock ?? TimeProvider.System).GetUtcNow() - since;
+        int minutes = Math.Max(1, (int)Math.Ceiling(elapsed.TotalMinutes));
+        string jql = FormattableString.Invariant($"updated >= \"-{minutes}m\" AND created <= now() ORDER BY updated ASC, key ASC");
+        List<Issue> completed = [];
+        HashSet<string> reopened = [];
+        PriorityPalette palette = new(client, cache);
+        await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
+        {
+            string id = Required(row, "id");
+            JsonElement fields = row.GetProperty("fields");
+            string category = Required(fields.GetProperty("status").GetProperty("statusCategory"), "key");
+            if (category != "done")
+            {
+                reopened.Add(id);
+                continue;
+            }
+
+            string? color = await palette.FindAsync(fields, ct);
+            Issue issue = ParseIssue(Required(row, "key"), fields, [], color);
+            completed.Add(issue with { JiraId = id });
+        }
+
+        WorklogChanges reader = new(client);
+        return await reader.ReadAsync(since, completed, reopened, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<List<TimeEntry>> EntriesAsync(string key, CancellationToken ct)
+    {
+        return ReadEntriesAsync(key, default, [], ct);
+    }
+
+    /// <summary>Обходит выдачу Jira по курсору и отбрасывает неполный или нестабильный результат.</summary>
+    private async IAsyncEnumerable<JsonElement> SearchAsync(string jql, string fields,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        string search = $"search/jql?maxResults=100&fields={fields}&jql=" + Uri.EscapeDataString(jql);
         string path = search;
         HashSet<string> cursors = [];
         HashSet<string> issues = [];
-        HashSet<string> entries = [];
-        PriorityPalette palette = new(client);
+        HashSet<string> ids = [];
 
         while (true)
         {
@@ -118,16 +184,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
             foreach (JsonElement row in page.GetProperty("issues").EnumerateArray())
             {
                 string key = Required(row, "key");
-                if (!issues.Add(key))
+                if (!issues.Add(key) || !ids.Add(Required(row, "id")))
                 {
                     throw new InvalidDataException("Повтор задачи в выдаче Jira.");
                 }
 
-                JsonElement fields = row.GetProperty("fields");
-                List<TimeEntry> logs = await ReadEntriesAsync(key, fields, entries, ct);
-
-                string? priorityColor = await palette.FindAsync(fields, ct);
-                yield return ParseIssue(key, fields, logs, priorityColor);
+                yield return row;
             }
 
             string? token = Optional(page, "nextPageToken");
@@ -160,7 +222,8 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
         while (true)
         {
             JsonElement page;
-            if (entries.Count == 0 && fields.TryGetProperty("worklog", out JsonElement embedded)
+            if (entries.Count == 0 && fields.ValueKind == JsonValueKind.Object
+                && fields.TryGetProperty("worklog", out JsonElement embedded)
                 && embedded.ValueKind == JsonValueKind.Object)
             {
                 page = embedded;
@@ -182,16 +245,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
             foreach (JsonElement log in page.GetProperty("worklogs").EnumerateArray())
             {
                 string id = Required(log, "id");
-                int seconds = log.GetProperty("timeSpentSeconds").GetInt32();
-                if (seconds <= 0 || !seen.Add(id))
+                if (!seen.Add(id))
                 {
-                    throw new InvalidDataException("Некорректное или повторное списание.");
+                    throw new InvalidDataException("Повторное списание.");
                 }
 
-                JsonElement author = log.GetProperty("author");
-                entries.Add(new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
-                    Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log),
-                    AvatarUrl(author), AccountType(author)));
+                entries.Add(ParseEntry(log, id));
             }
 
             if (entries.Count == total)
@@ -204,6 +263,21 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
                 throw new InvalidDataException("Неполная страница списаний.");
             }
         }
+    }
+
+    /// <summary>Проверяет одинаковый контракт списания при полной и частичной загрузке.</summary>
+    internal static TimeEntry ParseEntry(JsonElement log, string id)
+    {
+        int seconds = log.GetProperty("timeSpentSeconds").GetInt32();
+        if (seconds <= 0)
+        {
+            throw new InvalidDataException("Некорректная длительность списания.");
+        }
+
+        JsonElement author = log.GetProperty("author");
+        return new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
+            Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log),
+            AvatarUrl(author), AccountType(author));
     }
 
     /// <summary>В процессах без Resolution явно помечает дату смены категории.</summary>

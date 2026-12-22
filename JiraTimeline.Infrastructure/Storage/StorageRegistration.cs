@@ -23,6 +23,7 @@ public static class StorageRegistration
 
         services.AddScoped<SiteBinding>();
         services.AddScoped<IUnitOfWorkScope, TimelineUnitOfWork>();
+        services.AddScoped<IssueDeltaWriter>();
         services.AddScoped<IReportWriter, ReportWriter>();
         services.AddScoped<IProfileWriter, ProfileWriter>();
         services.AddScoped<CatalogReader>();

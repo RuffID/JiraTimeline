@@ -130,9 +130,18 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("DirectoryStarted")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("FullStarted")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Site")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("SyncStarted")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("Updated")
                         .HasColumnType("timestamp with time zone");
@@ -166,6 +175,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
 
                     b.Property<int>("ImportId")
                         .HasColumnType("integer");
+
+                    b.Property<string>("JiraId")
+                        .HasColumnType("text");
 
                     b.Property<string>("Priority")
                         .IsRequired()
@@ -202,6 +214,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.HasKey("Key");
 
                     b.HasIndex("ImportId");
+
+                    b.HasIndex("JiraId")
+                        .IsUnique();
 
                     b.HasIndex("Resolved");
 

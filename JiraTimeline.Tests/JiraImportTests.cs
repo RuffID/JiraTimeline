@@ -31,7 +31,7 @@ public class JiraImportTests
         {"startAt":1,"isLast":true,"total":2,"values":[{"id":"8","key":"XYZ","name":"Без задач"}]}
         """;
     private const string PAGE = """
-        {"issues":[{"key":"ABC-1","fields":{
+        {"issues":[{"id":"101","key":"ABC-1","fields":{
           "summary":"Обновить отчёт","project":{"key":"ABC"},"issuetype":{"name":"Task"},"priority":{"name":"Средний","statusColor":"#348BEF"},
           "status":{"name":"Готово","statusCategory":{"colorName":"green"}},"assignee":null,"resolutiondate":"2026-03-03T09:00:00.000+0300",
           "created":"2026-03-01T10:00:00.000+0300","worklog":{"startAt":0,"total":2,"worklogs":[
@@ -49,7 +49,7 @@ public class JiraImportTests
         ]}
         """;
     private const string LAST = """
-        {"issues":[{"key":"ABC-2","fields":{
+        {"issues":[{"id":"102","key":"ABC-2","fields":{
           "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug","id":"10001"},
           "status":{"name":"Готово"},"assignee":{"accountId":"bob","accountType":"app","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
           "created":"2026-03-01T09:00:00Z","resolutiondate":null,
@@ -68,7 +68,7 @@ public class JiraImportTests
         ReportStoreStub store = new();
         Events events = new();
         SyncQueue queue = new();
-        SyncService service = new(Reader(http), store, new ScheduleStub(), queue, TimeProvider.System, events);
+        SyncService service = new(Reader(http), store, store, new ScheduleStub(), queue, TimeProvider.System, events);
 
         // Act
         await service.RunAsync(TestContext.Current.CancellationToken);
@@ -140,7 +140,7 @@ public class JiraImportTests
         SyncQueue queue = new();
         Dashboard dashboard = new(store, source, queue);
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
-        SyncService service = new(source, store, new ScheduleStub(), queue, TimeProvider.System, new Events());
+        SyncService service = new(source, store, store, new ScheduleStub(), queue, TimeProvider.System, new Events());
         CancellationToken ct = TestContext.Current.CancellationToken;
 
         // Act
@@ -182,7 +182,7 @@ public class JiraImportTests
         Report previous = new(source.Site, null, [], [new JiraProject("10", "OLD", "До обновления")]);
         ReportStoreStub store = new() { Saved = previous };
         Events events = new();
-        SyncService service = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(source, store, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -206,7 +206,7 @@ public class JiraImportTests
         JiraReader source = Reader(http);
         Report previous = new(source.Site, null, [], []);
         ReportStoreStub store = new() { Saved = previous };
-        SyncService service = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, new Events());
+        SyncService service = new(source, store, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, new Events());
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -231,7 +231,7 @@ public class JiraImportTests
         using HttpClient http = new(handler);
         ReportStoreStub store = new();
         Events events = new();
-        SyncService service = new(Reader(http), store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(Reader(http), store, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -250,7 +250,8 @@ public class JiraImportTests
         using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", LAST);
         using HttpClient http = new(handler);
         Events events = new();
-        SyncService service = new(Reader(http), new ReportStoreStub { Reject = true }, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
+        ReportStoreStub store = new() { Reject = true };
+        SyncService service = new(Reader(http), store, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));

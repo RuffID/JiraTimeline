@@ -4,6 +4,8 @@ namespace JiraTimeline.Infrastructure.Storage.Rows;
 public class IssueRow
 {
     public required string Key { get; init; }
+    public string? JiraId { get; init; }
+    public int ImportId { get; init; } = 1;
     public required string Summary { get; init; }
     public required string Project { get; init; }
     public required string Type { get; init; }

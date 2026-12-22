@@ -82,7 +82,10 @@ test("сессия, фильтры, обновление, настройки и 
         success({ running: false, version: "v1" }), success(settings), failure(400, "Проверьте время"),
         success(settings), failure(409, "Занято"), success({ running: true, projects: 1, count: 3 }),
         success({}), success({ running: false, version: "v2" }),
-        success({ ...report, version: "v2", issues: [], warning: "Меньше данных" }), success("anonymous")
+        success({ ...report, version: "v2", issues: [], warning: "Меньше данных" }),
+        success({}), success({ running: false, version: "v2", checkedAt: date }),
+        success({}), success({ running: false, version: "v2", checkedAt: new Date(now + 600000).toISOString() }),
+        success("anonymous")
     ];
     const calls = [];
     t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -153,6 +156,7 @@ test("сессия, фильтры, обновление, настройки и 
 
     await field("sync").onclick();
     assert.equal(field("sync").disabled, true);
+    assert.equal(field("full-sync").disabled, true);
     assert.match(field("stamp").textContent, /загружено задач 3/);
     assert.equal([...timers.values()][0].delay, 1800);
     field("restore").onclick();
@@ -168,9 +172,21 @@ test("сессия, фильтры, обновление, настройки и 
     assert.equal(field("drawer").open, false);
     assert.match(field("change").textContent, /Задача больше не входит/);
 
+    assert.equal(field("full-sync").disabled, false);
+    await field("full-sync").onclick();
+    assert.equal(calls[11].handler, "Sync");
+    assert.deepEqual([...calls[11].body], [["full", "true"]]);
+    assert.equal(calls[12].handler, "Status");
+    const stamp = field("stamp").textContent;
+    await field("sync").onclick();
+    assert.equal(calls[13].handler, "Sync");
+    assert.ok(!calls[13].body?.has("full"));
+    assert.notEqual(field("stamp").textContent, stamp);
+    assert.equal(calls.length, 15);
+
     await field("logout").onclick();
     assert.equal(calls.at(-1).handler, "Logout");
-    for (const index of [4, 5, 6, 8, 11]) {
+    for (const index of [4, 5, 6, 8, 11, 13, 15]) {
         assert.equal(calls[index].method, "POST");
         assert.equal(calls[index].headers["X-CSRF-TOKEN"], "session-token");
     }

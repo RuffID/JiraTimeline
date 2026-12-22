@@ -8,6 +8,9 @@ public record SyncState(bool Running, int Count, string? Error, long Revision, b
     public DateOnly? ScheduledFor { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Guid? RestoreVersion { get; init; }
+    public bool Full { get; init; }
+    public bool Incremental { get; init; }
+    public DateTimeOffset? CheckedAt { get; init; }
     public Guid Version { get; init; }
     public bool Restoring => RestoreVersion.HasValue;
 }

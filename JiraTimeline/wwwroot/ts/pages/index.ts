@@ -18,6 +18,13 @@ function notice(message = "") {
     el("error").hidden = !message;
 }
 
+function setSyncBusy(busy: boolean) {
+    const button = el<HTMLButtonElement>("sync");
+    button.disabled = busy;
+    button.classList.toggle("busy", busy);
+    el<HTMLButtonElement>("full-sync").disabled = busy;
+}
+
 async function action(work: () => Promise<void>) {
     notice();
     try {
@@ -27,8 +34,7 @@ async function action(work: () => Promise<void>) {
             clearSession();
             return;
         }
-        el<HTMLButtonElement>("sync").disabled = false;
-        el("sync").classList.remove("busy");
+        setSyncBusy(false);
         el("stamp").textContent = stamp;
         notice(error instanceof Error ? error.message : "Ошибка запроса.");
         // Разрыв сети не должен навсегда остановить наблюдение за плановым импортом.
@@ -76,16 +82,19 @@ async function load(id: number) {
 async function status(id: number) {
     const state = await sendJsonRequest<SyncState>("Status");
     if (id !== epoch) return;
-    const button = el<HTMLButtonElement>("sync");
-    button.disabled = state.running;
-    button.classList.toggle("busy", state.running);
+    setSyncBusy(state.running);
     if (state.running) {
         const prefix = state.scheduled ? "По расписанию · " : "";
-        el("stamp").textContent = state.restoring ? "Восстановление отчёта…" : prefix + (state.projectsOnly ? "Загрузка справочника проектов…"
-            : state.projects ? "Проектов " + state.projects + " · загружено задач " + state.count : "Обновление проектов…");
+        let progress = "Проверка изменений…";
+        if (state.restoring) progress = "Восстановление отчёта…";
+        else if (state.projectsOnly) progress = "Загрузка справочника проектов…";
+        else if (state.incremental) progress = "Загрузка изменений…";
+        else if (state.full || state.projects) progress = "Полное обновление · загружено задач " + state.count;
+        el("stamp").textContent = prefix + progress;
         timer = window.setTimeout(() => action(() => status(id)), 1800);
         return;
     }
+    if (state.checkedAt && !state.error) stamp = "Обновлено " + dateLabel(state.checkedAt);
     el("stamp").textContent = stamp;
     if (needsReport(loaded?.version, state) || el("app").classList.contains("loading-period")) await load(id);
     if (id !== epoch) return;
@@ -104,7 +113,6 @@ async function refreshSession() {
         return;
     }
     el("app").hidden = false;
-    el<HTMLButtonElement>("sync").disabled = true;
     await reload(id);
 }
 
@@ -112,7 +120,7 @@ async function reload(id: number) {
     window.clearTimeout(timer);
     el("app").classList.add("loading-period");
     el("stamp").textContent = "Загрузка отчёта…";
-    el<HTMLButtonElement>("sync").disabled = true;
+    setSyncBusy(true);
     await load(id);
     if (id === epoch) await status(id);
 }
@@ -154,14 +162,19 @@ async function schedule(save: boolean) {
     }
 }
 
-async function sync(restore?: FormData) {
+async function sync(restore?: FormData, full = false) {
     const id = ++epoch;
     window.clearTimeout(timer);
-    el<HTMLButtonElement>("sync").disabled = true;
+    setSyncBusy(true);
+    let form = restore;
+    if (full) {
+        form = new FormData();
+        form.set("full", "true");
+    }
     try {
-        await sendJsonRequest<SyncState>(restore ? "Restore" : "Sync", session.token, restore);
+        await sendJsonRequest<SyncState>(restore ? "Restore" : "Sync", session.token, form);
     } catch (error) {
-        if (restore || !(error instanceof RequestError && error.status === 409)) throw error;
+        if (restore || full || !(error instanceof RequestError && error.status === 409)) throw error;
     }
     await status(id);
 }
@@ -188,6 +201,10 @@ function init() {
         clearSession();
     });
     el("sync").onclick = () => action(sync);
+    el("full-sync").onclick = () => {
+        el<HTMLDialogElement>("preferences").close();
+        return action(() => sync(undefined, true));
+    };
     void action(refreshSession);
 }
 

@@ -8,6 +8,20 @@ namespace JiraTimeline.Tests;
 internal sealed class ReportStoreStub : IReportStore, IReportPublisher
 {
     public Report? Saved { get; set; }
+    public ImportBatch? Batch { get; set; }
+
+    /// <inheritdoc />
+    public Task<SyncCheckpoint?> CheckpointAsync(string site, CancellationToken ct)
+    {
+        return Task.FromResult(Batch?.Checkpoint);
+    }
+
+    /// <inheritdoc />
+    public Task<List<Issue>> AffectedAsync(string site, JiraChanges changes, CancellationToken ct)
+    {
+        return Task.FromResult(Saved?.Issues.ToList() ?? []);
+    }
+
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];
     public bool Reject { get; init; }
     public bool Restored { get; private set; }
@@ -50,15 +64,16 @@ internal sealed class ReportStoreStub : IReportStore, IReportPublisher
     }
 
     /// <inheritdoc />
-    public Task ReplaceAsync(Report report, IReadOnlyCollection<JiraUser> users, CancellationToken ct)
+    public Task PublishAsync(ImportBatch batch, CancellationToken ct)
     {
         if (Reject)
         {
             throw new IOException();
         }
 
-        Saved = report;
-        Users = users;
+        Batch = batch;
+        Saved = batch.Report;
+        Users = batch.Users;
         return Task.CompletedTask;
     }
 }

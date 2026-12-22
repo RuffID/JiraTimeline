@@ -37,6 +37,7 @@ public static class JiraRegistration
             HttpClient http = provider.GetRequiredService<IHttpClientFactory>().CreateClient("Jira");
             return new HttpApiClient(http, NullLogger<HttpApiClient>.Instance);
         });
+        services.AddSingleton<PriorityCache>();
         services.AddScoped<IJiraSource, JiraReader>();
         services.AddScoped<IDiscussionSource, DiscussionReader>();
         services.AddScoped<IImageSource, ImageReader>();

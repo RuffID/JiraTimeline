@@ -6,10 +6,10 @@ using HttpClientLibrary.Exceptions;
 
 namespace JiraTimeline.Infrastructure.Jira;
 
-/// <summary>Один справочник на полный импорт. Поле задачи часто содержит только id и название.</summary>
-public class PriorityPalette(IHttpApiClient client)
+/// <summary>Читает палитру по требованию и переиспользует её до обновления справочников.</summary>
+public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
 {
-    private Dictionary<string, string?>? _colors;
+    private Dictionary<string, string?>? _colors = cache?.Colors;
 
     /// <summary>Предпочитает явный цвет, затем ищет по идентификатору, независимо от локализации.</summary>
     public async Task<string?> FindAsync(JsonElement fields, CancellationToken ct)
@@ -35,6 +35,11 @@ public class PriorityPalette(IHttpApiClient client)
             {
                 // Отсутствие доступа к палитре не ограничивает доступ к задачам.
                 _colors = [];
+            }
+
+            if (cache is not null)
+            {
+                cache.Colors = _colors;
             }
         }
 

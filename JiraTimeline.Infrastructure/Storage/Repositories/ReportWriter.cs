@@ -11,6 +11,7 @@ namespace JiraTimeline.Infrastructure.Storage;
 public class ReportWriter(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextCreateItemRepository<ImportRow, TimelineContext> writer,
+    IssueDeltaWriter delta,
     IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
     IContextCreateItemRepository<ProjectCatalogRow, TimelineContext> catalogWriter,
     IContextQueryRepository<PublicationRow, TimelineContext> publications,
@@ -33,18 +34,29 @@ public class ReportWriter(
     }
 
     /// <inheritdoc />
-    public async Task StageReportAsync(Report report, CancellationToken ct)
+    public async Task StageReportAsync(ImportBatch batch, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(report.Projects);
+        Report report = batch.Report;
+        if (batch.Originals is null)
+        {
+            ArgumentNullException.ThrowIfNull(report.Projects);
+        }
+        else if (batch.Checkpoint is null || batch.ExpectedStart is null)
+        {
+            throw new InvalidOperationException("Для частичной загрузки требуется исходная точка синхронизации.");
+        }
 
         ImportRow snapshot = new()
         {
             Site = report.Site,
+            SyncStarted = batch.Checkpoint?.Started,
+            FullStarted = batch.Checkpoint?.Full,
+            DirectoryStarted = batch.Checkpoint?.Directory,
             Updated = report.Updated ?? throw new InvalidOperationException("Отсутствует дата импорта."),
             Issues = report.Issues.Select(ToRow).ToList()
         };
 
-        await PublishAsync(snapshot, report.Projects, false, ct);
+        await PublishAsync(snapshot, report.Projects, false, ct, batch: batch);
     }
 
     /// <inheritdoc />
@@ -71,13 +83,34 @@ public class ReportWriter(
         return true;
     }
 
-    /// <summary>Сохраняет предыдущую версию и заменяет обе части отчёта только для привязанного сайта.</summary>
-    private async Task PublishAsync(ImportRow snapshot, IReadOnlyList<JiraProject> projects, bool restore, CancellationToken ct, Guid? expected = null)
+    /// <summary>Архивирует целый отчёт до записи изменений. Пустая проверка не вытесняет резервную копию.</summary>
+    private async Task PublishAsync(ImportRow snapshot, IReadOnlyList<JiraProject>? projects, bool restore,
+        CancellationToken ct, Guid? expected = null, ImportBatch? batch = null)
     {
         string site = snapshot.Site;
+        IQueryable<ImportRow> current = imports.Query(asNoTracking: true).Where(row => row.Site == site);
+        IReadOnlyList<Issue>? originals = batch?.Originals;
+        if (originals is { Count: 0 } && snapshot.Issues.Count == 0)
+        {
+            if (projects is null)
+            {
+                await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
+                return;
+            }
+
+            List<JiraProject> saved = await ProjectsAsync(site, ct);
+            if (saved.ToHashSet().SetEquals(projects))
+            {
+                // Справочник пользователей мог измениться. Сбрасываем клиентский индекс без замены архива.
+                await publications.Query().Where(row => row.Site == site)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, Guid.NewGuid()), ct);
+                await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
+                return;
+            }
+        }
+
         Guid version = expected ?? await publications.Query(asNoTracking: true)
             .Where(row => row.Site == site).Select(row => row.Version).SingleAsync(ct);
-        IQueryable<ImportRow> current = imports.Query(asNoTracking: true).Where(row => row.Site == site);
         var old = await current.Select(row => new
         {
             row.Updated,
@@ -89,14 +122,20 @@ public class ReportWriter(
         string? warning = null;
         if (old is not null)
         {
-            List<JiraProject> catalog = await catalogs.Query(asNoTracking: true).Where(row => row.Site == site)
-                .SelectMany(row => row.Projects).Select(row => new JiraProject(row.Id, row.Key, row.Name)).ToListAsync(ct);
+            List<JiraProject> catalog = await ProjectsAsync(site, ct);
             IAsyncEnumerable<IssueRow> stream = ArchiveIssues(current).AsAsyncEnumerable();
             previous = await ReportArchive.PackAsync(site, old.Updated, stream, catalog, ct);
             if (!restore)
             {
-                warning = Publication.Compare(old.Tasks, old.Logs,
-                    snapshot.Issues.Count, snapshot.Issues.Sum(issue => issue.Entries.Count));
+                int tasks = snapshot.Issues.Count;
+                int logs = snapshot.Issues.Sum(issue => issue.Entries.Count);
+                if (originals is not null)
+                {
+                    tasks += old.Tasks - originals.Count;
+                    logs += old.Logs - originals.Sum(issue => issue.Entries.Count);
+                }
+
+                warning = Publication.Compare(old.Tasks, old.Logs, tasks, logs);
             }
         }
 
@@ -111,10 +150,50 @@ public class ReportWriter(
             throw new DbUpdateConcurrencyException("Версия отчёта изменилась.");
         }
 
-        await StageCatalogAsync(site, projects, ct);
+        if (projects is not null)
+        {
+            await StageCatalogAsync(site, projects, ct);
+        }
+
+        if (originals is not null)
+        {
+            await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
+            await delta.StageAsync(site, originals, snapshot.Issues, ct);
+            if (!originals.Select(issue => issue.TypeId).ToHashSet().SetEquals(snapshot.Issues.Select(issue => issue.TypeId)))
+            {
+                string[] keys = originals.Select(issue => issue.Key).ToArray();
+                List<string?> types = await current.SelectMany(row => row.Issues)
+                    .Where(row => !keys.Contains(row.Key)).Select(row => row.TypeId).Distinct().ToListAsync(ct);
+                await StageIconsAsync(site, IconKind.IssueType,
+                    types.Concat(snapshot.Issues.Select(issue => issue.TypeId)), ct);
+            }
+
+            return;
+        }
+
         await StageIconsAsync(site, IconKind.IssueType, snapshot.Issues.Select(issue => issue.TypeId), ct);
         await imports.Query().Where(row => row.Site == site).ExecuteDeleteAsync(ct);
         writer.Create(snapshot);
+    }
+
+    /// <summary>Читает справочник проектов для сравнения и резервной копии.</summary>
+    private Task<List<JiraProject>> ProjectsAsync(string site, CancellationToken ct)
+    {
+        return catalogs.Query(asNoTracking: true).Where(row => row.Site == site)
+            .SelectMany(row => row.Projects).Select(row => new JiraProject(row.Id, row.Key, row.Name)).ToListAsync(ct);
+    }
+
+    /// <summary>Проверяет исходный проход, чтобы запоздалая запись не перескочила через изменения.</summary>
+    private async Task AdvanceAsync(ImportRow snapshot, DateTimeOffset? expected, CancellationToken ct)
+    {
+        int changed = await imports.Query().Where(row => row.Site == snapshot.Site && row.SyncStarted == expected)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Updated, snapshot.Updated)
+                .SetProperty(row => row.SyncStarted, snapshot.SyncStarted)
+                .SetProperty(row => row.DirectoryStarted, snapshot.DirectoryStarted), ct);
+        if (changed != 1)
+        {
+            throw new DbUpdateConcurrencyException("Исходный снимок изменился.");
+        }
     }
 
     /// <summary>Включает тексты списаний только для внутренней копии без загрузки профилей.</summary>
@@ -164,11 +243,12 @@ public class ReportWriter(
     }
 
     /// <summary>Формирует граф для вставки после проверки всего ответа Jira.</summary>
-    private static IssueRow ToRow(Issue issue)
+    internal static IssueRow ToRow(Issue issue)
     {
         return new IssueRow
         {
             Key = issue.Key,
+            JiraId = issue.JiraId,
             Summary = issue.Summary,
             Project = issue.Project,
             Type = issue.Type,

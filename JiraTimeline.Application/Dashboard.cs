@@ -58,14 +58,14 @@ public class Dashboard(IReportStore store, IJiraSource source, SyncQueue queue)
     }
 
     /// <summary>Запускает загрузку независимо от времени жизни вкладки.</summary>
-    public ServiceResult<SyncState> Start(ClaimsPrincipal user)
+    public ServiceResult<SyncState> Start(ClaimsPrincipal user, bool full = false)
     {
         if (!IsAdmin(user))
         {
             return ServiceResult<SyncState>.Fail(ServiceError.Unauthorized);
         }
 
-        return queue.Start();
+        return queue.Start(full: full);
     }
 
     /// <summary>Читает счётчик без повторной передачи задач.</summary>

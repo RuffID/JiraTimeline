@@ -37,6 +37,7 @@ public class PageHandlerTests
             await page.OnPostRefreshCommentAsync("ABC-1", "1", _ct),
             await page.OnGetCommentsAsync("ABC-1", 0, _ct),
             page.OnPostSync(),
+            page.OnPostSync(full: true),
             await page.OnPostRestoreAsync(version, _ct),
             await page.OnPostLogoutAsync()
         ];
@@ -159,6 +160,26 @@ public class PageHandlerTests
         Assert.True(Data(accepted).GetProperty("running").GetBoolean());
         Error(conflict, 409);
         Assert.Equal(version, setup.Queue.Current().RestoreVersion);
+    }
+
+    /// <summary>Только явный запрос запускает полную загрузку и не вытесняет активное задание.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QueuesRequestedMode(bool full)
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonResult accepted = page.OnPostSync(full);
+        JsonResult conflict = page.OnPostSync(!full);
+
+        // Assert
+        Assert.Equal(full, Data(accepted).GetProperty("full").GetBoolean());
+        Error(conflict, 409);
+        Assert.Equal(full, setup.Queue.Current().Full);
     }
 
     /// <summary>Проверяет сохранение и последующее чтение времени запуска на границах суток.</summary>

@@ -1,6 +1,7 @@
 namespace JiraTimeline.Application.Models;
 
-/// <summary>Дата относится к задачам. Projects равен null только до первой загрузки справочника.</summary>
+/// <summary>В ответе Projects равен null до загрузки справочника или при повторном чтении версии.
+/// При частичной записи null сохраняет текущий каталог проектов.</summary>
 public record Report(string Site, DateTimeOffset? Updated, IReadOnlyList<Issue> Issues,
     IReadOnlyList<JiraProject>? Projects)
 {

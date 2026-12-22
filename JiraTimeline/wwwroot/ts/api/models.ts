@@ -52,6 +52,7 @@ export interface CatalogPage {
 export interface SyncState {
     running: boolean; projectsOnly: boolean; count: number; revision: number; error: string | null;
     scheduled: boolean; projects: number; version: string; restoring: boolean;
+    full: boolean; incremental: boolean; checkedAt: string | null;
 }
 export interface ScheduleSettings { enabled: boolean; time: string; serverTime: string; zone: string }
 export interface Session { authenticated: boolean; token: string }
