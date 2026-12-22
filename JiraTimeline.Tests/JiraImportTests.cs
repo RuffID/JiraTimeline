@@ -68,7 +68,7 @@ public class JiraImportTests
         ReportStoreStub store = new();
         Events events = new();
         SyncQueue queue = new();
-        SyncService service = new(Reader(http), store, queue, TimeProvider.System, events);
+        SyncService service = new(Reader(http), store, new ScheduleStub(), queue, TimeProvider.System, events);
 
         // Act
         await service.RunAsync(TestContext.Current.CancellationToken);
@@ -139,7 +139,7 @@ public class JiraImportTests
         SyncQueue queue = new();
         Dashboard dashboard = new(store, source, queue);
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
-        SyncService service = new(source, store, queue, TimeProvider.System, new Events());
+        SyncService service = new(source, store, new ScheduleStub(), queue, TimeProvider.System, new Events());
         CancellationToken ct = TestContext.Current.CancellationToken;
 
         // Act
@@ -181,7 +181,7 @@ public class JiraImportTests
         Report previous = new(source.Site, null, [], [new JiraProject("10", "OLD", "До обновления")]);
         ReportStoreStub store = new() { Saved = previous };
         Events events = new();
-        SyncService service = new(source, store, new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -205,7 +205,7 @@ public class JiraImportTests
         JiraReader source = Reader(http);
         Report previous = new(source.Site, null, [], []);
         ReportStoreStub store = new() { Saved = previous };
-        SyncService service = new(source, store, new SyncQueue(), TimeProvider.System, new Events());
+        SyncService service = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, new Events());
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -230,7 +230,7 @@ public class JiraImportTests
         using HttpClient http = new(handler);
         ReportStoreStub store = new();
         Events events = new();
-        SyncService service = new(Reader(http), store, new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(Reader(http), store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -249,7 +249,7 @@ public class JiraImportTests
         using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", LAST);
         using HttpClient http = new(handler);
         Events events = new();
-        SyncService service = new(Reader(http), new ReportStoreStub { Reject = true }, new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(Reader(http), new ReportStoreStub { Reject = true }, new ScheduleStub(), new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));

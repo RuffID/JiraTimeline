@@ -2,8 +2,10 @@ using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using JiraTimeline.Application;
+using JiraTimeline.Application.Publishing;
 using JiraTimeline.Hosting;
 using JiraTimeline.Infrastructure.Storage;
+using JiraTimeline.Infrastructure.Storage.UnitOfWork;
 using JiraTimeline.Pages;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -38,6 +40,12 @@ public class RegistrationTests
         // Assert
         Assert.IsType<PageResult>(page.OnGet());
         Assert.IsType<ReportStore>(services.GetRequiredService<IReportStore>());
+        Assert.IsType<ReportPublisher>(services.GetRequiredService<IReportPublisher>());
+        Assert.IsType<ReportPublisher>(services.GetRequiredService<IUserStore>());
+        Assert.IsType<TimelineUnitOfWork>(services.GetRequiredService<IUnitOfWorkScope>());
+        Assert.IsType<ReportWriter>(services.GetRequiredService<IReportWriter>());
+        Assert.IsType<ProfileWriter>(services.GetRequiredService<IProfileWriter>());
+        Assert.IsType<SyncService>(services.GetRequiredService<SyncService>());
         Assert.IsType<ScheduleStore>(services.GetRequiredService<IScheduleStore>());
         Assert.IsType<DetailStore>(services.GetRequiredService<IDetailStore>());
         Assert.False(services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently);

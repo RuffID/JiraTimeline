@@ -1,6 +1,6 @@
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
 using JiraTimeline.Application;
-using JiraTimeline.Application.Models;
+using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
 

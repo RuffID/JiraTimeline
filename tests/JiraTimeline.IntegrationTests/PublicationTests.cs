@@ -1,5 +1,7 @@
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
+using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
@@ -55,13 +57,13 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Report original = Snapshot(db.Now);
 
         await db.InitializeAsync(SITE);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(original, [], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(original, [], _ct));
         Guid first = await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct));
 
         // Act
         Report empty = new(SITE, db.Now.AddDays(1), [], []);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(empty, [], _ct));
-        bool stale = await db.ReadAsync<IReportStore, bool>(store => store.RestoreAsync(SITE, first, _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(empty, [], _ct));
+        bool stale = await db.ReadAsync<IReportPublisher, bool>(store => store.RestoreAsync(SITE, first, _ct));
 
         // Assert
         Assert.False(stale);
@@ -72,7 +74,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.NotEqual(first, current.Version);
 
         // Act
-        bool restored = await db.ReadAsync<IReportStore, bool>(store => store.RestoreAsync(SITE, current.Version, _ct));
+        bool restored = await db.ReadAsync<IReportPublisher, bool>(store => store.RestoreAsync(SITE, current.Version, _ct));
 
         // Assert
         Assert.True(restored);
@@ -97,7 +99,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Report report = Snapshot(db.Now);
 
         await db.InitializeAsync(SITE);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(report, [], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(report, [], _ct));
         Guid version = await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct));
         Issue issue = report.Issues[0];
         Report invalid = report with
@@ -110,7 +112,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
 
         // Act
         Exception? failure = await Record.ExceptionAsync(() =>
-            db.RunAsync<IReportStore>(store => store.ReplaceAsync(invalid, [], _ct)));
+            db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(invalid, [], _ct)));
 
         // Assert
         DbUpdateException error = Assert.IsType<DbUpdateException>(failure);
@@ -122,6 +124,35 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.Equal(900, Assert.Single(Assert.Single(saved.Issues).Entries).Seconds);
         DailySchedule schedule = await db.ReadAsync<IScheduleStore, DailySchedule>(store => store.ReadAsync(_ct));
         Assert.Null(schedule.LastSuccess);
+    }
+
+    /// <summary>Конфликт профилей после первого сохранения откатывает и снимок, и успех задания.</summary>
+    [Fact]
+    public async Task ProfileFailureRollsBackStagedReport()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        await db.InitializeAsync(SITE);
+        Guid version = await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct));
+        Report report = Snapshot(db.Now) with { ScheduledFor = new DateOnly(2026, 3, 5) };
+        JiraUser duplicate = new("duplicate", "Alex", null);
+
+        // Act
+        Exception? error = await Record.ExceptionAsync(() => db.RunAsync<IReportPublisher>(publisher =>
+            publisher.ReplaceAsync(report, [duplicate, duplicate], _ct)));
+
+        // Assert
+        Assert.IsType<InvalidOperationException>(error);
+        Report saved = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
+        Assert.Equal(version, saved.Version);
+        Assert.Null(saved.Updated);
+        Assert.Null(saved.Projects);
+        Assert.Empty(saved.Issues);
+        DailySchedule schedule = await db.ReadAsync<IScheduleStore, DailySchedule>(store => store.ReadAsync(_ct));
+        Assert.Null(schedule.LastSuccess);
+        CatalogPage users = await db.ReadAsync<IReportStore, CatalogPage>(
+            store => store.CatalogAsync(SITE, "user", "", 0, _ct));
+        Assert.Empty(users.Items);
     }
 
     /// <summary>Повторное сохранение времени не сбрасывает активацию, публикация фиксирует успех задания.</summary>
@@ -142,7 +173,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         await db.RunAsync<IScheduleStore>(store => store.SaveAsync(true, time, _ct));
         await db.RunAsync<IScheduleStore>(store => store.MarkAsync(day, _ct));
         Report report = Snapshot(db.Now) with { ScheduledFor = day };
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(report, [], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(report, [], _ct));
 
         // Assert
         DailySchedule schedule = await db.ReadAsync<IScheduleStore, DailySchedule>(store => store.ReadAsync(_ct));
@@ -165,7 +196,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         ReportWindow window = new(db.Now, db.Now.AddDays(1), true, 0, Guid.Empty);
 
         await db.InitializeAsync(SITE);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(report with { Issues = issues },
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(report with { Issues = issues },
             [new JiraUser("u", "Alex", null, false)], _ct));
 
         // Act
@@ -202,7 +233,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         JiraUser[] users = [new("u", "Alex", null), new("b", "Alex B", null, true)];
 
         await db.InitializeAsync(SITE);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(report, users, _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(report, users, _ct));
 
         // Act
         CatalogPage people = await db.ReadAsync<IReportStore, CatalogPage>(
@@ -250,14 +281,14 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         JiraImage image = new([1, 2], "image/png");
 
         await db.InitializeAsync(SITE);
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(Snapshot(db.Now), [], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(Snapshot(db.Now), [], _ct));
         await db.RunAsync<IIconStore>(store => store.SaveAsync(project, image, db.Now, _ct));
         await db.RunAsync<IIconStore>(store => store.SaveAsync(type, image, db.Now, _ct));
 
         // Act
         await db.RunAsync<IIconStore>(store => store.SaveAsync(type, new JiraImage([3], "image/png"), before, _ct));
         JiraImage? saved = await db.ReadAsync<IIconStore, JiraImage?>(store => store.FindAsync(project, before, _ct));
-        await db.RunAsync<IReportStore>(store => store.SaveProjectsAsync(SITE, [], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.SaveProjectsAsync(SITE, [], _ct));
 
         // Assert
         Assert.NotNull(saved);
@@ -297,7 +328,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
 
         // Act
         JiraUser changed = user with { AvatarUrl = "https://example.invalid/next" };
-        await db.RunAsync<IReportStore>(store => store.ReplaceAsync(Snapshot(db.Now), [changed], _ct));
+        await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(Snapshot(db.Now), [changed], _ct));
         await db.RunAsync<IDetailStore>(store => store.CacheAsync(SITE, "u", URL, download, db.Now.AddDays(2), _ct));
 
         // Assert

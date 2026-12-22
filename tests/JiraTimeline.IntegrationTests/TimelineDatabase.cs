@@ -37,8 +37,6 @@ public class TimelineDatabase : TimeProvider, IAsyncDisposable
         services.AddStorage(config, AppContext.BaseDirectory);
         services.RemoveAll<IPostgresTools>();
         services.AddScoped<IPostgresTools>(_ => throw new InvalidOperationException("Обслуживание запрещено."));
-        services.AddScoped<IDetailStore, DetailStore>();
-        services.AddScoped<IScheduleStore, ScheduleStore>();
         services.AddSingleton<TimeProvider>(this);
 
         _services = services.BuildServiceProvider(new ServiceProviderOptions

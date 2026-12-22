@@ -1,5 +1,8 @@
 using System.Net;
 using System.Security.Claims;
+using EFCoreLibrary.Abstractions.Database;
+using EFCoreLibrary.Extensions;
+using Microsoft.Extensions.DependencyInjection;
 using HttpClientLibrary.Clients;
 using HttpClientLibrary.Exceptions;
 using JiraTimeline.Hosting;
@@ -8,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
@@ -72,7 +76,7 @@ public class PublicationTests
 
         // Act
         using TimelineContext context = new TimelineContextFactory().CreateDbContext([]);
-        string query = ReportStore.ArchiveIssues(context.Set<ImportRow>().AsNoTracking()
+        string query = ReportWriter.ArchiveIssues(context.Set<ImportRow>().AsNoTracking()
             .Where(item => item.Site == snapshot.Site)).ToQueryString();
         byte[] bytes = await ReportArchive.PackAsync(snapshot.Site, snapshot.Updated,
             snapshot.Issues.ToAsyncEnumerable(), archive.Projects, TestContext.Current.CancellationToken);
@@ -117,7 +121,16 @@ public class PublicationTests
     public void StagesOnlyRequiredProfileChanges(bool replaced)
     {
         // Arrange
-        using TimelineContext context = new TimelineContextFactory().CreateDbContext([]);
+        ServiceCollection services = new();
+        services.AddScoped(_ => new TimelineContextFactory().CreateDbContext([]));
+        services.AddEfCoreContext<TimelineContext, TimelineContext>();
+        services.AddEfCoreBaseRepositories<TimelineContext>();
+        using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        using IServiceScope scope = provider.CreateScope();
+        TimelineContext context = scope.ServiceProvider.GetRequiredService<TimelineContext>();
+        IUnitOfWorkContext<TimelineContext> unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkContext<TimelineContext>>();
+
         AvatarRow row = new() { Id = "a", Site = "site", DisplayName = "Old", Url = "/old", Active = false };
         string? url = null;
         if (replaced)
@@ -126,7 +139,7 @@ public class PublicationTests
         }
 
         // Act
-        ProfileWriter.StageExisting(context, row, new JiraUser("a", "New", url), false);
+        ProfileWriter.StageExisting(unit, row, new JiraUser("a", "New", url), false);
         var entry = context.Entry(row);
 
         // Assert
@@ -152,7 +165,7 @@ public class PublicationTests
         JiraReader source = new(new HttpApiClient(http, NullLogger<HttpApiClient>.Instance), Options.Create(options));
         Report previous = new(options.Site, DateTimeOffset.UnixEpoch, [], []);
         ReportStoreStub store = new() { Saved = previous };
-        SyncService sync = new(source, store, new SyncQueue(), TimeProvider.System, NullLogger<SyncService>.Instance);
+        SyncService sync = new(source, store, new ScheduleStub(), new SyncQueue(), TimeProvider.System, NullLogger<SyncService>.Instance);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => sync.RunAsync(TestContext.Current.CancellationToken));
@@ -195,7 +208,7 @@ public class PublicationTests
         Assert.Equal(ServiceError.Busy, busy.Error);
 
         // Act
-        SyncService sync = new(source, store, queue, TimeProvider.System, NullLogger<SyncService>.Instance);
+        SyncService sync = new(source, store, new ScheduleStub(), queue, TimeProvider.System, NullLogger<SyncService>.Instance);
         await sync.RunAsync(ct, await queue.WaitAsync(ct));
         queue.Complete(null);
         queue.Start();

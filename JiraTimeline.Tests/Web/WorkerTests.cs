@@ -118,6 +118,7 @@ public class WorkerTests
 
         // Assert
         Assert.Empty(replies);
+        Assert.Equal(day, setup.Attempt);
         Assert.Equal(day, setup.Reports.Saved?.ScheduledFor);
         Assert.Equal("u", Assert.Single(setup.Reports.Users).AccountId);
         Assert.Empty(Assert.IsType<Report>(setup.Reports.Saved).Issues);

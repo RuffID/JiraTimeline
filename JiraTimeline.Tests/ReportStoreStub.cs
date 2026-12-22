@@ -1,10 +1,11 @@
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
 
 namespace JiraTimeline.Tests;
 
 /// <summary>Фиксирует публикацию пользователей вместе с отчётом.</summary>
-internal sealed class ReportStoreStub : IReportStore
+internal sealed class ReportStoreStub : IReportStore, IReportPublisher
 {
     public Report? Saved { get; set; }
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];

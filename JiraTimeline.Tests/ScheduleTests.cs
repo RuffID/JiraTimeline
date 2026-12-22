@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 

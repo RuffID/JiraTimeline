@@ -1,4 +1,4 @@
-namespace JiraTimeline.Application.Models;
+namespace JiraTimeline.Domain;
 
 /// <summary>Последняя попытка и успешно опубликованный день по серверному расписанию.</summary>
 public record DailySchedule(bool Enabled, TimeOnly Time, DateOnly? LastRun,

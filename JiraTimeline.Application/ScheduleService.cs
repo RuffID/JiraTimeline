@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Domain;
 
 namespace JiraTimeline.Application;
 

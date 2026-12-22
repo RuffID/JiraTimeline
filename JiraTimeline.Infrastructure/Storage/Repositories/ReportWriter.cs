@@ -1,107 +1,26 @@
-using System.Data;
-using System.Linq.Expressions;
-using EFCoreLibrary.Abstractions.Database;
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
-using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
+using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
-/// <summary>Сохраняет весь граф импорта через общий контекст EFCoreLibrary.</summary>
-public class ReportStore(
+/// <summary>Заменяет граф данных и архив в открытой транзакции публикации.</summary>
+public class ReportWriter(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextCreateItemRepository<ImportRow, TimelineContext> writer,
     IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
     IContextCreateItemRepository<ProjectCatalogRow, TimelineContext> catalogWriter,
     IContextQueryRepository<PublicationRow, TimelineContext> publications,
     IContextQueryRepository<ScheduleRow, TimelineContext> schedules,
-    ProfileWriter profiles,
-    CatalogReader directory,
-    TimeProvider clock,
     IContextQueryRepository<IconRow, TimelineContext> icons,
-    IContextCreateItemRepository<IconRow, TimelineContext> iconWriter,
-    IUnitOfWorkContext<TimelineContext> unit) : IReportStore, IUserStore
+    IContextCreateItemRepository<IconRow, TimelineContext> iconWriter) : IReportWriter
 {
-    // В одном процессе импорт и параллельные открытия обсуждений могут впервые увидеть один accountId.
-    private static readonly SemaphoreSlim UserWrites = new(1, 1);
-
-    /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
-    public static Expression<Func<ImportRow, Report>> Summary(ReportWindow? window)
-    {
-        DateTimeOffset start = window?.Start ?? DateTimeOffset.MinValue;
-        DateTimeOffset end = window?.End ?? DateTimeOffset.MaxValue;
-        bool done = window?.Done ?? true;
-        int offset = window?.Offset ?? 0;
-        return row => new Report(row.Site, row.Updated,
-            row.Issues.Where(issue => done
-                    ? issue.Resolved >= start && issue.Resolved < end
-                    : issue.Entries.Any(entry => entry.Started >= start && entry.Started < end))
-                .OrderBy(issue => issue.Key).Skip(offset).Take(ReportWindow.PAGE_SIZE + 1)
-                .Select(issue => new Issue(
-                    issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
-                    issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
-                    issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
-                        entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor,
-                    issue.TypeId, null)).ToList(), null);
-    }
-
     /// <inheritdoc />
-    public Task<CatalogPage> CatalogAsync(string site, string kind, string search, int offset, CancellationToken ct)
+    public async Task StageProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct)
     {
-        return directory.PageAsync(site, kind, search, offset, ct);
-    }
-
-    /// <inheritdoc />
-    public async Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null)
-    {
-        // Оба запроса видят одну версию данных, даже если одновременно завершается импорт.
-        await using IDbContextTransaction transaction = await unit.Database
-            .BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-
-        Publication state = await publications.Query(asNoTracking: true)
-            .Where(row => row.Site == site)
-            .Select(row => new Publication(row.Version, row.PreviousUpdated, row.Warning)).SingleAsync(ct);
-        ProjectCatalogRow? catalog = null;
-        ReportIndex? index = null;
-        if (window is null || window.Offset == 0)
-        {
-            catalog = await catalogs.Query(asNoTracking: true).Where(row => row.Site == site)
-                .Include(row => row.Projects).SingleOrDefaultAsync(ct);
-            if (window?.Version != state.Version)
-            {
-                index = await directory.IndexAsync(site, ct);
-            }
-        }
-
-        // Не читаем тексты списаний и изображения при открытии отчёта.
-        Report? snapshot = await imports.Query(asNoTracking: true)
-            .Where(row => row.Site == site)
-            .Select(Summary(window))
-            .AsSingleQuery()
-            .SingleOrDefaultAsync(ct);
-        await transaction.CommitAsync(ct);
-
-        List<JiraProject>? projects = catalog?.Projects
-            .Select(project => new JiraProject(project.Id, project.Key, project.Name)).ToList();
-        IReadOnlyList<Issue> tasks = snapshot?.Issues ?? [];
-        return new Report(site, snapshot?.Updated, tasks.Take(ReportWindow.PAGE_SIZE).ToList(), projects)
-        {
-            Version = state.Version,
-            More = tasks.Count > ReportWindow.PAGE_SIZE,
-            Index = index,
-            Warning = state.Warning,
-            PreviousUpdated = state.PreviousUpdated
-        };
-    }
-
-    /// <inheritdoc />
-    public async Task SaveProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct)
-    {
-        await using IDbContextTransaction transaction = await unit.Database.BeginTransactionAsync(ct);
-
         Guid version = Guid.NewGuid();
         int changed = await publications.Query().Where(row => row.Site == site)
             .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, version), ct);
@@ -111,73 +30,33 @@ public class ReportStore(
         }
 
         await StageCatalogAsync(site, projects, ct);
-        await unit.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     /// <inheritdoc />
-    public Task ReplaceAsync(Report report, IReadOnlyCollection<JiraUser> users, CancellationToken ct)
+    public async Task StageReportAsync(Report report, CancellationToken ct)
     {
-        return SaveAsync(report.Site, users, report, ct);
-    }
+        ArgumentNullException.ThrowIfNull(report.Projects);
 
-    /// <inheritdoc />
-    public Task SaveAuthorsAsync(string site, IReadOnlyCollection<JiraUser> authors, CancellationToken ct)
-    {
-        return SaveAsync(site, authors, null, ct);
-    }
-
-    /// <summary>Сериализует запись справочника до фиксации общей транзакции с отчётом.</summary>
-    private async Task SaveAsync(string site, IReadOnlyCollection<JiraUser> users, Report? report, CancellationToken ct)
-    {
-        await using IDbContextTransaction transaction = await unit.Database.BeginTransactionAsync(ct);
-        if (report is not null)
+        ImportRow snapshot = new()
         {
-            ArgumentNullException.ThrowIfNull(report.Projects);
-            ImportRow snapshot = new()
-            {
-                Site = report.Site,
-                Updated = report.Updated ?? throw new InvalidOperationException("Отсутствует дата импорта."),
-                Issues = report.Issues.Select(ToRow).ToList()
-            };
+            Site = report.Site,
+            Updated = report.Updated ?? throw new InvalidOperationException("Отсутствует дата импорта."),
+            Issues = report.Issues.Select(ToRow).ToList()
+        };
 
-            await PublishAsync(snapshot, report.Projects, false, ct);
-            if (report.ScheduledFor is DateOnly day)
-            {
-                DateTimeOffset completed = clock.GetUtcNow();
-                await schedules.Query().ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastSuccess, day)
-                    .SetProperty(row => row.CompletedAt, completed), ct);
-            }
-
-            // Сохраняем граф в незавершённой транзакции до блокировки записи профилей.
-            await unit.SaveChangesAsync(ct);
-        }
-
-        await UserWrites.WaitAsync(ct);
-        try
-        {
-            await profiles.StageAsync(site, users, report is not null, ct);
-
-            await unit.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-        }
-        finally
-        {
-            UserWrites.Release();
-        }
+        await PublishAsync(snapshot, report.Projects, false, ct);
     }
 
     /// <inheritdoc />
-    public Task<Guid> VersionAsync(string site, CancellationToken ct)
+    public async Task MarkSuccessAsync(DateOnly day, DateTimeOffset completed, CancellationToken ct)
     {
-        return publications.Query(asNoTracking: true).Where(row => row.Site == site)
-            .Select(row => row.Version).SingleAsync(ct);
+        await schedules.Query().ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastSuccess, day)
+            .SetProperty(row => row.CompletedAt, completed), ct);
     }
 
     /// <inheritdoc />
-    public async Task<bool> RestoreAsync(string site, Guid expected, CancellationToken ct)
+    public async Task<bool> StageRestoreAsync(string site, Guid expected, CancellationToken ct)
     {
-        await using IDbContextTransaction transaction = await unit.Database.BeginTransactionAsync(ct);
         byte[]? previous = await publications.Query(asNoTracking: true)
             .Where(row => row.Site == site && row.Version == expected)
             .Select(row => row.Previous).SingleOrDefaultAsync(ct);
@@ -188,8 +67,7 @@ public class ReportStore(
 
         ReportArchive archive = ReportArchive.Unpack(previous, site);
         await PublishAsync(archive.Snapshot, archive.Projects, true, ct, expected);
-        await unit.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+
         return true;
     }
 
@@ -197,7 +75,8 @@ public class ReportStore(
     private async Task PublishAsync(ImportRow snapshot, IReadOnlyList<JiraProject> projects, bool restore, CancellationToken ct, Guid? expected = null)
     {
         string site = snapshot.Site;
-        Guid version = expected ?? await VersionAsync(site, ct);
+        Guid version = expected ?? await publications.Query(asNoTracking: true)
+            .Where(row => row.Site == site).Select(row => row.Version).SingleAsync(ct);
         IQueryable<ImportRow> current = imports.Query(asNoTracking: true).Where(row => row.Site == site);
         var old = await current.Select(row => new
         {

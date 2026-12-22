@@ -1,4 +1,4 @@
-using JiraTimeline.Application.Models;
+using JiraTimeline.Domain;
 
 namespace JiraTimeline.Application;
 

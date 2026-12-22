@@ -24,6 +24,9 @@
     <File Path="libs/HttpClientLibrary.xml" />
   </Folder>
   <Project Path="JiraTimeline/JiraTimeline.csproj" />
+  <Project Path="JiraTimeline.Domain/JiraTimeline.Domain.csproj" />
+  <Project Path="JiraTimeline.Application/JiraTimeline.Application.csproj" />
+  <Project Path="JiraTimeline.Infrastructure/JiraTimeline.Infrastructure.csproj" />
   <Project Path="JiraTimeline.Tests/JiraTimeline.Tests.csproj" />
   <Project Path="tests/JiraTimeline.IntegrationTests/JiraTimeline.IntegrationTests.csproj" />
 </Solution>

@@ -1,4 +1,4 @@
-namespace JiraTimeline.Application.Models;
+namespace JiraTimeline.Domain;
 
 /// <summary>Версия снимка без содержимого резервной копии.</summary>
 public record Publication(Guid Version, DateTimeOffset? PreviousUpdated, string? Warning)

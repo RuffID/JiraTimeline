@@ -11,10 +11,9 @@
   </PropertyGroup>
   <Import Project="..\libs\JiraTimeline.Dependencies.props" />
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <ProjectReference Include="..\JiraTimeline.Application\JiraTimeline.Application.csproj" />
+    <ProjectReference Include="..\JiraTimeline.Infrastructure\JiraTimeline.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" PrivateAssets="all" />
   </ItemGroup>

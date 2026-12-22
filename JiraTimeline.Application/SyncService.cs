@@ -1,17 +1,29 @@
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
 
 namespace JiraTimeline.Application;
 
-/// <summary>Готовит замену снимка вне транзакции. Сетевая ошибка исключает запись.</summary>
-public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue,
-    TimeProvider clock, ILogger<SyncService> logger)
+/// <summary>Отмечает плановую попытку и передаёт на публикацию только полностью прочитанные данные.</summary>
+public class SyncService(
+    IJiraSource source,
+    IReportPublisher publisher,
+    IScheduleStore schedule,
+    SyncQueue queue,
+    TimeProvider clock,
+    ILogger<SyncService> logger)
 {
     /// <summary>Публикует только целый отчёт. Команду принимает защищённая очередь.</summary>
     public async Task RunAsync(CancellationToken ct, bool projectsOnly = false)
     {
-        if (queue.Current().RestoreVersion is Guid expected)
+        SyncState job = queue.Current();
+        if (job.ScheduledFor is DateOnly day)
         {
-            if (!await store.RestoreAsync(source.Site, expected, ct))
+            await schedule.MarkAsync(day, ct);
+        }
+
+        if (job.RestoreVersion is Guid expected)
+        {
+            if (!await publisher.RestoreAsync(source.Site, expected, ct))
             {
                 throw new InvalidOperationException("Копия устарела или отсутствует.");
             }
@@ -24,7 +36,7 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
         queue.ProjectsLoaded(projects.Count);
         if (projectsOnly)
         {
-            await store.SaveProjectsAsync(source.Site, projects, ct);
+            await publisher.SaveProjectsAsync(source.Site, projects, ct);
             logger.LogInformation("Справочник проектов Jira загружен. Проектов {Projects}", projects.Count);
             return;
         }
@@ -39,13 +51,14 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
 
         Report report = new(source.Site, clock.GetUtcNow(), issues, projects)
         {
-            ScheduledFor = queue.Current().ScheduledFor
+            ScheduledFor = job.ScheduledFor
         };
         IReadOnlyCollection<JiraUser> users = CollectUsers(directory, issues);
-        await store.ReplaceAsync(report, users, ct);
+
+        await publisher.ReplaceAsync(report, users, ct);
 
         string initiator = "Администратор";
-        if (queue.Current().Scheduled)
+        if (job.Scheduled)
         {
             initiator = "Планировщик";
         }

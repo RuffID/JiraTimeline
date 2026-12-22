@@ -2,6 +2,8 @@ using System.Security.Claims;
 using System.Text;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
+using JiraTimeline.Domain;
 using JiraTimeline.Hosting;
 using JiraTimeline.Infrastructure.Storage.Startup;
 using Microsoft.AspNetCore.Builder;
@@ -56,6 +58,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
         if (replaceStores)
         {
             services.AddSingleton<IReportStore>(Reports);
+            services.AddSingleton<IReportPublisher>(Reports);
             services.AddSingleton<IScheduleStore>(this);
             services.AddSingleton<IDetailStore>(Details);
             services.AddSingleton<IUserStore>(Details);

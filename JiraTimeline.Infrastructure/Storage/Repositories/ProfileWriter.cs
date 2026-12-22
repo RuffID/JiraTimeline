@@ -1,5 +1,7 @@
+using EFCoreLibrary.Abstractions.Database;
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Application.Publishing;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -8,9 +10,9 @@ namespace JiraTimeline.Infrastructure.Storage;
 
 /// <summary>Ставит изменения профилей в общую пакетную запись EF без загрузки байтов изображений.</summary>
 public class ProfileWriter(
-    TimelineContext context,
+    IUnitOfWorkContext<TimelineContext> context,
     IContextQueryRepository<AvatarRow, TimelineContext> avatars,
-    IContextCreateItemRepository<AvatarRow, TimelineContext> writer)
+    IContextCreateItemRepository<AvatarRow, TimelineContext> writer) : IProfileWriter
 {
     /// <summary>Сохраняет известный статус при чтении обсуждений и сбрасывает кэш только при смене URL.</summary>
     public async Task StageAsync(string site, IReadOnlyCollection<JiraUser> users, bool fullImport, CancellationToken ct)
@@ -49,7 +51,7 @@ public class ProfileWriter(
     }
 
     /// <summary>Отмечает изменённые поля, не записывая ранее не загруженные байты при прежнем адресе.</summary>
-    public static void StageExisting(TimelineContext context, AvatarRow saved, JiraUser user, bool fullImport)
+    public static void StageExisting(IUnitOfWorkContext<TimelineContext> context, AvatarRow saved, JiraUser user, bool fullImport)
     {
         string? url = user.AvatarUrl;
         if (!fullImport && string.IsNullOrWhiteSpace(url))

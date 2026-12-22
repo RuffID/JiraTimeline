@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Linq.Expressions;
 using JiraTimeline.Application;
 using JiraTimeline.Hosting;
 using JiraTimeline.Infrastructure.Storage;
@@ -11,7 +12,7 @@ using Xunit;
 
 namespace JiraTimeline.Tests.Web;
 
-/// <summary>Проверяет границы страниц и прикладных контрактов внутри единой сборки сайта.</summary>
+/// <summary>Проверяет границы страниц, прикладных контрактов и настроек сайта.</summary>
 public class BoundaryTests
 {
     /// <summary>Проверяет отсутствие технических типов хранения в публичных прикладных контрактах.</summary>
@@ -20,10 +21,7 @@ public class BoundaryTests
     {
         // Arrange
         Assembly assembly = typeof(Dashboard).Assembly;
-        Type[] application = assembly.GetExportedTypes()
-            .Where(type => type.Namespace == "JiraTimeline.Application"
-                || type.Namespace?.StartsWith("JiraTimeline.Application.", StringComparison.Ordinal) == true)
-            .ToArray();
+        Type[] application = assembly.GetExportedTypes();
 
         // Act
         Type[] forbidden = application.SelectMany(Signature).SelectMany(Expand).Where(IsStorage).Distinct().ToArray();
@@ -40,11 +38,13 @@ public class BoundaryTests
     {
         // Arrange
         Type violation = typeof(Task<IReadOnlyList<IQueryable<TimelineContext>>>);
+        Type predicate = typeof(Expression<Func<int, bool>>);
 
         // Act
-        Type[] forbidden = Expand(violation).Where(IsStorage).ToArray();
+        Type[] forbidden = Expand(violation).Concat(Expand(predicate)).Where(IsStorage).ToArray();
 
         // Assert
+        Assert.Contains(predicate, forbidden);
         Assert.Contains(typeof(IQueryable<TimelineContext>), forbidden);
         Assert.Contains(typeof(TimelineContext), forbidden);
     }
@@ -65,7 +65,7 @@ public class BoundaryTests
         Assert.Contains(typeof(LoginModel), pages);
         Assert.Contains(typeof(Dashboard), dependencies);
         Assert.DoesNotContain(dependencies, IsStorage);
-        Assert.DoesNotContain(dependencies, type => type.IsInterface && type.Namespace == "JiraTimeline.Application");
+        Assert.DoesNotContain(dependencies, type => type.IsInterface && type.Assembly == typeof(Dashboard).Assembly);
     }
 
     /// <summary>Отклоняет неполный адрес сервера до попытки создания подключения.</summary>
@@ -151,7 +151,8 @@ public class BoundaryTests
     /// <summary>Распознаёт типы запросов, EF и адаптеры инфраструктуры.</summary>
     private static bool IsStorage(Type type)
     {
-        if (typeof(IQueryable).IsAssignableFrom(type) || typeof(DbContext).IsAssignableFrom(type))
+        if (typeof(IQueryable).IsAssignableFrom(type) || typeof(Expression).IsAssignableFrom(type)
+            || typeof(DbContext).IsAssignableFrom(type))
         {
             return true;
         }

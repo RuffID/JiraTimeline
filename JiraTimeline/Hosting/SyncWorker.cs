@@ -20,12 +20,6 @@ public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<Sy
             {
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
 
-                if (queue.Current().ScheduledFor is DateOnly day)
-                {
-                    IScheduleStore schedule = scope.ServiceProvider.GetRequiredService<IScheduleStore>();
-                    await schedule.MarkAsync(day, stoppingToken);
-                }
-
                 SyncService service = scope.ServiceProvider.GetRequiredService<SyncService>();
                 logger.LogInformation("Запущена загрузка Jira. Только справочник {ProjectsOnly}", projectsOnly);
                 await service.RunAsync(stoppingToken, projectsOnly);
