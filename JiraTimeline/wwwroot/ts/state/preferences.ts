@@ -3,10 +3,22 @@ import { defaults, facets, orders, type Filters } from "./report.js";
 import type { ProjectOrder } from "./groups.js";
 
 export const storageKey = "jira-timeline.preferences.v1";
+export type ReportView = "board" | "table" | "charts";
+export type ChartType = "bars" | "line" | "ring";
+
+export function isView(value: unknown): value is ReportView {
+    return value === "board" || value === "table" || value === "charts";
+}
+
+export function isChart(value: unknown): value is ChartType {
+    return value === "bars" || value === "line" || value === "ring";
+}
+
 export interface Preferences {
     widths: LayoutWidths;
     filters: Filters;
-    board: boolean;
+    view: ReportView;
+    chart: ChartType;
     hideInactive: boolean;
     mergeTypes: boolean;
     mergeInsightTypes?: boolean;
@@ -19,15 +31,18 @@ export interface Preferences {
 
 /** Период и открытая задача всегда принадлежат только текущей вкладке. */
 export function preferences(raw: string | null): Preferences {
-    const p: Preferences = { filters: defaults(), board: true, fit: false, center: false, hideInactive: false,
+    const p: Preferences = { filters: defaults(), view: "board", chart: "bars", fit: false, center: false, hideInactive: false,
         mergeTypes: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
-    let data: Partial<Preferences>;
+    let data: Partial<Preferences> & { board?: boolean };
     try { data = JSON.parse(raw); } catch { return p; }
     if (!data || typeof data !== "object") return p;
     p.widths = readWidths(data.widths);
+    if (isView(data.view)) p.view = data.view;
+    else if (data.board === false) p.view = "table";
+    if (isChart(data.chart)) p.chart = data.chart;
     if (typeof data.mergeInsightTypes === "boolean") p.mergeInsightTypes = data.mergeInsightTypes;
-    for (const key of ["board", "fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes"] as const) {
+    for (const key of ["fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes"] as const) {
         if (typeof data[key] === "boolean") p[key] = data[key];
     }
     if (data.projectOrder && ["spent", "key", "name", "issues", "authors"].includes(data.projectOrder)) {

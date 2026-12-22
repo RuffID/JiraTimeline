@@ -5,11 +5,12 @@ import { refreshDiscussion } from "./discussion.js";
 import { el } from "../shared/dom.js";
 import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
-import { preferences, storageKey } from "../state/preferences.js";
+import { isChart, isView, preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
 import { catalogs, directory, typeSelection, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
+import { reportChart } from "../ui/charts.js";
 import { layoutKey } from "../state/columns.js";
 import { resizeColumns } from "../ui/columns.js";
 import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
@@ -101,7 +102,9 @@ function showInsights(kind: string) {
 function render(resetPage = false) {
     if (!report) return;
     if (resetPage) page = 0;
-    const { board, fit } = prefs;
+    const { view, chart, fit } = prefs;
+    const board = view === "board";
+    const charts = view === "charts";
     const projects = prefs.projects && !drill;
     // Провал в проект не подменяет сохранённый фильтр сводки.
     const active = drill ? { ...filters, values: { ...filters.values, project: drill } } : filters;
@@ -112,8 +115,11 @@ function render(resetPage = false) {
     const offset = page * pageSize;
     const visible = rows.slice(offset, offset + pageSize);
     const slice = groups?.slice(offset, offset + pageSize);
-    const axis = fit ? extent(rows, range) : range;
-    summary(rows, range, filters.mode);
+    const axis = board && fit ? extent(rows, range) : range;
+    const trend = summary(rows, range, filters.mode);
+    el("chart-types").hidden = !charts;
+    el("sorting").hidden = charts;
+    el("paging").hidden = charts;
     el("return").hidden = !drill;
     el("legend").hidden = !board || projects;
     el("fit-group").hidden = !board;
@@ -146,18 +152,23 @@ function render(resetPage = false) {
         button.setAttribute("aria-pressed", String(button.dataset.period === range.scale));
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-view]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.view === (board ? "board" : "table")));
+        button.setAttribute("aria-pressed", String(button.dataset.view === view));
+    }
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-chart]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.chart === chart));
     }
     el("page").textContent = length ? (offset + 1) + "–" + Math.min(offset + pageSize, length) + " из " + length
         : projects ? "0 проектов" : "0 задач";
     el<HTMLButtonElement>("back").disabled = page === 0;
     el<HTMLButtonElement>("forward").disabled = offset + pageSize >= length;
     const pane = el("content");
-    pane.setAttribute("aria-label", projects ? "Проекты" : "Задачи");
+    pane.setAttribute("aria-label", charts ? "Графики списаний" : projects ? "Проекты" : "Задачи");
     if (!report.updated) pane.replaceChildren(empty("Задачи ещё не загружены",
         "При входе загружается только справочник проектов. Нажмите «Обновить», чтобы получить задачи и списания."));
     else if (!report.index?.tasks) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
     else if (!rows.length) pane.replaceChildren(empty("Нет совпадений", "Измените период, условия отбора или сбросьте фильтры."));
+    else if (charts) pane.replaceChildren(trend.spent ? reportChart(chart, trend, rows, groups)
+        : empty("Нет списаний", "Для выбранных задач нет списанного времени. Измените период или фильтры."));
     else {
         const grid = board ? timeline(visible, axis, slice)
             : slice ? projectTable(slice, prefs.projectOrder, prefs.projectDescending) : table(visible, filters);
@@ -232,7 +243,8 @@ function bindHints() {
         text: [
             [{ text: "Шахматка", bold: true }, " показывает срок задачи. Высота столбика отражает объём списаний, флажок отмечает решение."],
             [{ text: "Проекты", bold: true }, " объединяют задачи в строки. Чем темнее ячейка, тем больше списано."],
-            [{ text: "Таблица", bold: true }, " показывает точные значения. Нажмите заголовок, чтобы отсортировать строки."]
+            [{ text: "Таблица", bold: true }, " показывает точные значения. Нажмите заголовок, чтобы отсортировать строки."],
+            [{ text: "Графики", bold: true }, " показывают динамику и доли списаний по всей выборке. Выберите столбцы, линию или кольцо."]
         ]
     });
     renderHelpTooltip(el("help-mode"), {
@@ -291,7 +303,14 @@ export function bindDashboard(reload: () => void, unauthorized: () => void) {
     el("zone").textContent = "Местное время · " + Intl.DateTimeFormat().resolvedOptions().timeZone;
     el("fit").onclick = () => { prefs.fit = !prefs.fit; render(); };
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-view]")) {
-        button.onclick = () => { prefs.board = button.dataset.view === "board"; render(); };
+        const view = button.dataset.view;
+        if (!isView(view)) throw new Error("Неизвестный вид отчёта");
+        button.onclick = () => { prefs.view = view; render(); };
+    }
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-chart]")) {
+        const chart = button.dataset.chart;
+        if (!isChart(chart)) throw new Error("Неизвестный вид графика");
+        button.onclick = () => { prefs.chart = chart; render(); };
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-group]")) {
         button.onclick = () => {

@@ -19,6 +19,7 @@ function renderTrend(parts: Tick[], values: number[]) {
         const part = parts[i];
         const column = node("div", "trend-column");
         column.classList.toggle("peak", value === peak);
+        column.classList.toggle("weekend", part.weekend);
         column.title = part.title + " · " + hours(value);
         column.setAttribute("role", "img");
         column.setAttribute("aria-label", column.title);
@@ -39,7 +40,8 @@ function renderTrend(parts: Tick[], values: number[]) {
 
 export function summary(rows: Row[], range: Period, mode: Filters["mode"]) {
     const entries = rows.flatMap(row => row.logs);
-    el("hours").textContent = hours(total(entries));
+    const spent = total(entries);
+    el("hours").textContent = hours(spent);
     el("issues").textContent = String(rows.length);
     el("people").textContent = String(new Set(entries.map(entry => entry.authorId)).size);
 
@@ -47,7 +49,9 @@ export function summary(rows: Row[], range: Period, mode: Filters["mode"]) {
     const axis = mode === "done" ? extent(rows, range) : range;
     const parts = ticks(axis);
     el("trend-label").textContent = "Списания · " + caption(axis);
-    renderTrend(parts, buckets(entries, parts));
+    const values = buckets(entries, parts);
+    renderTrend(parts, values);
+    return { parts, values, spent };
 }
 
 const columns: [Order, string][] = [

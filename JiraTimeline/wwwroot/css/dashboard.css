@@ -61,6 +61,7 @@
 .trend-date { justify-self: center; white-space: nowrap; font-weight: 500; line-height: 1.2; }
 .trend-column:is(.peak, :hover) .trend-bar { background: var(--jt-work); }
 .trend-column:is(.peak, :hover) .trend-date { color: var(--jt-brand); font-weight: 700; }
+.histogram .trend-column.weekend .trend-date { color: #b5334b; font-weight: 700; }
 
 /* Панель переносится целыми группами. Поле поиска забирает свободную ширину. */
 .workspace { min-width: 0; }

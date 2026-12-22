@@ -193,7 +193,7 @@ test("локальные настройки восстанавливают фи�
         mode: "done", order: "oops", min: -2, values: { author: "a", status: 30 }
     } }));
     assert.equal(saved.center, true);
-    assert.equal(saved.board, false);
+    assert.equal(saved.view, "table");
     assert.equal(saved.range, undefined);
     assert.deepEqual(saved.filters, { ...defaults(), mode: "done", values: { author: "a" } });
     assert.deepEqual(preferences("{"), preferences(null));
