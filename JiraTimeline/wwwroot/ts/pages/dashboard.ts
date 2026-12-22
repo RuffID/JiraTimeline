@@ -11,12 +11,14 @@ import { catalogs, directory, typeSelection, visiblePeople } from "../state/cata
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
 import { reportChart } from "../ui/charts.js";
+import { captureReport } from "../ui/reportMotion.js";
 import { layoutKey } from "../state/columns.js";
 import { resizeColumns } from "../ui/columns.js";
 import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
 import { bindChoices, bindTypeMode, refreshChoices } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
 import { bindThemes } from "../ui/themes.js";
+import { bindMotion, press } from "../ui/segments.js";
 import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
 import { projectLabel } from "../ui/identity.js";
@@ -147,28 +149,31 @@ function render(resetPage = false) {
         + (projects && board ? " · Чем темнее ячейка, тем больше списано" : "");
     if (drill) scopeLabel.prepend(projectLabel(drill), " · ");
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-group]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.group === (projects ? "projects" : "tasks")));
+        press(button, button.dataset.group === (projects ? "projects" : "tasks"));
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-period]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.period === range.scale));
+        press(button, button.dataset.period === range.scale);
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-view]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.view === view));
+        press(button, button.dataset.view === view);
     }
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-chart]")) {
-        button.setAttribute("aria-pressed", String(button.dataset.chart === chart));
+        press(button, button.dataset.chart === chart);
     }
     el("page").textContent = length ? (offset + 1) + "–" + Math.min(offset + pageSize, length) + " из " + length
         : projects ? "0 проектов" : "0 задач";
     el<HTMLButtonElement>("back").disabled = page === 0;
     el<HTMLButtonElement>("forward").disabled = offset + pageSize >= length;
     const pane = el("content");
+    const presentation = rows.length && (!charts || trend.spent)
+        ? (charts ? chart : view) + (projects ? "-projects" : "-tasks") : "empty";
+    const change = captureReport(pane, presentation, charts);
     pane.setAttribute("aria-label", charts ? "Графики списаний" : projects ? "Проекты" : "Задачи");
     if (!report.updated) pane.replaceChildren(empty("Задачи ещё не загружены",
         "При входе загружается только справочник проектов. Нажмите «Обновить», чтобы получить задачи и списания."));
     else if (!report.index?.tasks) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
     else if (!rows.length) pane.replaceChildren(empty("Нет совпадений", "Измените период, условия отбора или сбросьте фильтры."));
-    else if (charts) pane.replaceChildren(trend.spent ? reportChart(chart, trend, rows, groups)
+    else if (charts) pane.replaceChildren(trend.spent ? reportChart(chart, trend, rows, groups, change.previous)
         : empty("Нет списаний", "Для выбранных задач нет списанного времени. Измените период или фильтры."));
     else {
         const grid = board ? timeline(visible, axis, slice)
@@ -179,6 +184,7 @@ function render(resetPage = false) {
         resizeColumns(grid, layout, prefs.widths[layout], persist);
     }
     pane.scrollTo(0, 0);
+    change.finish();
 }
 
 function restoreControls() {
@@ -267,6 +273,7 @@ function bindHints() {
 export function bindDashboard(reload: () => void, unauthorized: () => void) {
     prefs = loadPreferences();
     filters = prefs.filters;
+    bindMotion(prefs.motion, level => { prefs.motion = level; persist(); });
     bindThemes(prefs.theme, theme => { prefs.theme = theme; persist(); });
     taskOrders = Array.from(el<HTMLSelectElement>("order").options);
     const inactive = el<HTMLInputElement>("hide-inactive");

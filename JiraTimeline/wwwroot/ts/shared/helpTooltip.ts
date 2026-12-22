@@ -1,3 +1,5 @@
+import { play } from "./motion.js";
+
 export interface HelpTooltipLink {
     text: string;
     href: string;
@@ -133,6 +135,7 @@ function showHelpTooltip(trigger: HTMLElement, options: HelpTooltipOptions, pinn
         };
 
         document.body.append(activeHelpTooltip.popup);
+        play(activeHelpTooltip.popup, [{ opacity: 0, scale: ".97" }, { opacity: 1, scale: "1" }], 150);
         bindHelpTooltipPopupHover(activeHelpTooltip.popup);
     } else {
         activeHelpTooltip.pinned = activeHelpTooltip.pinned || pinned;
@@ -305,7 +308,9 @@ function closeActiveHelpTooltip(): void {
     clearHoverCloseTimer();
     activeHelpTooltip.trigger.setAttribute("aria-expanded", "false");
     activeHelpTooltip.trigger.closest(".modal")?.removeEventListener("hide.bs.modal", closeActiveHelpTooltip);
-    activeHelpTooltip.popup.remove();
+    const popup = activeHelpTooltip.popup;
+    popup.inert = true;
+    play(popup, [{ opacity: 1 }, { opacity: 0 }], 120, () => popup.remove());
     activeHelpTooltip = null;
     window.removeEventListener("resize", handleWindowResize);
     document.removeEventListener("pointerdown", handleDocumentPointerDown, true);

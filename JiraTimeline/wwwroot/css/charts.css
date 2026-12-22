@@ -3,7 +3,7 @@
 .chart-types { --jt-control: 36px; margin-left: auto; flex: none; }
 .chart-types button { font-size: .8rem; padding-inline: 12px; }
 .chart-types .glyph { width: 16px; }
-.workspace:has(.report-chart) .viewport {
+.workspace:has(.viewport > .report-chart) .viewport {
     max-height: none;
     border-bottom: 0;
     border-radius: 0 0 var(--jt-radius) var(--jt-radius);

@@ -20,6 +20,9 @@ test("смена периода отменяет загрузку, поздни�
     const [url, options] = fetch.mock.calls[1].arguments;
     assert.equal(new URLSearchParams(url).get("start"), new Date(2026, 11, 1).toISOString());
     assert.equal(options.signal.aborted, false);
+    assert.equal(field("progress").hidden, false);
+    assert.equal(field("app").classList.contains("syncing"), true);
+    assert.equal(field("app").classList.contains("loading-period"), true);
 
     field("next-month").onclick();
     await flush();
@@ -27,9 +30,13 @@ test("смена периода отменяет загрузку, поздни�
     const [nextUrl, nextOptions] = fetch.mock.calls[2].arguments;
     assert.equal(new URLSearchParams(nextUrl).get("start"), new Date(2027, 0, 1).toISOString());
     assert.equal(field("stamp").textContent, "Нет загрузок");
+    assert.equal(field("progress").hidden, true);
+    assert.equal(field("app").classList.contains("syncing"), false);
+    assert.equal(field("app").classList.contains("loading-period"), false);
     pending.resolve(success({ ...report, version: "v1", warning: "Старые данные" }));
     await flush();
     assert.equal(field("warning").hidden, true);
+    assert.equal(field("progress").hidden, true);
     assert.equal(fetch.mock.callCount(), 4);
     assert.equal(timers.size, 1);
 

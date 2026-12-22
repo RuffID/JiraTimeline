@@ -163,6 +163,7 @@ test("сессия, фильтры, обновление, настройки и 
     await field("sync").onclick();
     assert.equal(field("sync").disabled, true);
     assert.equal(field("full-sync").disabled, true);
+    assert.equal(field("progress").hidden, false);
     assert.match(field("stamp").textContent, /загружено задач 3/);
     assert.equal([...timers.values()][0].delay, 1800);
     field("restore").onclick();
@@ -179,6 +180,7 @@ test("сессия, фильтры, обновление, настройки и 
     assert.match(field("change").textContent, /Задача больше не входит/);
 
     assert.equal(field("full-sync").disabled, false);
+    assert.equal(field("progress").hidden, true);
     await field("full-sync").onclick();
     assert.equal(calls[11].handler, "Sync");
     assert.deepEqual([...calls[11].body], [["full", "true"]]);

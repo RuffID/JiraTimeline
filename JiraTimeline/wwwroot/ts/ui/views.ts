@@ -3,17 +3,23 @@ import { lifetime, sortedEntries, tableDuration, taskDate, type LogOrder } from 
 import type { ProjectGroup, ProjectOrder } from "../state/groups.js";
 import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
+import { countTo, play, tween } from "../shared/motion.js";
+import { press } from "./segments.js";
 import { buckets, extent, facets, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
 import { choiceOption } from "./choices.js";
 import { caption, ticks, trendHeight, trendLabels, type Period, type Tick } from "../state/range.js";
 
 let trendResize: ResizeObserver | undefined;
+const trendHeights = new WeakMap<HTMLElement, Map<number, number>>();
 
 function renderTrend(parts: Tick[], values: number[]) {
     const chart = el("trend");
     const peak = Math.max(1, ...values);
     const labels: HTMLElement[] = [];
+    const heights = trendHeights.get(chart) ?? new Map<number, number>();
+    const next = new Map<number, number>();
+    const bars: { bar: HTMLElement; from: number; to: number; start: number }[] = [];
     trendResize?.disconnect();
     chart.replaceChildren(...values.map((value, i) => {
         const part = parts[i];
@@ -24,12 +30,20 @@ function renderTrend(parts: Tick[], values: number[]) {
         column.setAttribute("role", "img");
         column.setAttribute("aria-label", column.title);
         const bar = node("span", "trend-bar");
-        bar.style.height = trendHeight(value, peak) + "%";
+        bars.push({ bar, from: heights.get(part.start) ?? 0, to: trendHeight(value, peak), start: part.start });
         const label = node("span", "trend-date");
         labels.push(label);
         column.append(bar, label);
         return column;
     }));
+    trendHeights.set(chart, next);
+    tween(chart, 320, t => {
+        for (const { bar, from, to, start } of bars) {
+            const height = from + (to - from) * t;
+            bar.style.height = height + "%";
+            next.set(start, height);
+        }
+    });
     trendResize = new ResizeObserver(([entry]) => {
         const widthEm = entry.contentRect.width / parseFloat(getComputedStyle(chart).fontSize);
         const dates = trendLabels(parts, widthEm);
@@ -41,9 +55,9 @@ function renderTrend(parts: Tick[], values: number[]) {
 export function summary(rows: Row[], range: Period, mode: Filters["mode"]) {
     const entries = rows.flatMap(row => row.logs);
     const spent = total(entries);
-    el("hours").textContent = hours(spent);
-    el("issues").textContent = String(rows.length);
-    el("people").textContent = String(new Set(entries.map(entry => entry.authorId)).size);
+    countTo(el("hours"), spent, hours);
+    countTo(el("issues"), rows.length);
+    countTo(el("people"), new Set(entries.map(entry => entry.authorId)).size);
 
     // Для режима решения включаем списания из предыдущих периодов.
     const axis = mode === "done" ? extent(rows, range) : range;
@@ -192,7 +206,7 @@ export function details(row: Row, site: string) {
         for (const [button, label, active] of [[byDate, "Дата", order === "started"],
             [byTime, "Длительность", order === "seconds"]] as const) {
             button.textContent = label + (active ? arrow : "");
-            button.setAttribute("aria-pressed", String(active));
+            press(button, active);
             const criterion = button === byDate ? "По дате" : "По длительности списания";
             button.title = criterion + (active && descending ? " · по возрастанию" : " · по убыванию");
         }
@@ -221,9 +235,11 @@ export function details(row: Row, site: string) {
     draw();
     const sum = node("div", "detail-sum");
     sum.append(node("span", "", "В выборке · " + hours(row.spent)), node("span", "", "Всего · " + hours(total(item.entries))));
-    el("details").replaceChildren(info, head, sum, list);
+    const content = el("details");
+    content.replaceChildren(info, head, sum, list);
     const dialog = el<HTMLDialogElement>("drawer");
     if (!dialog.open) dialog.showModal();
+    else play(content, [{ opacity: .35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 190);
     dialog.scrollTop = 0;
 }
 

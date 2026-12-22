@@ -40,10 +40,12 @@ export class ElementStub extends EventTarget {
 
     constructor(tag = "div") { super(); this.tag = tag; }
     get options() { return this.children; }
+    get firstElementChild() { return this.children.find(x => x instanceof ElementStub) ?? null; }
     get childElementCount() { return this.children.filter(x => x instanceof ElementStub).length; }
     get textContent(): string { return this.children.map(x => typeof x === "string" ? x : x.textContent).join(""); }
     set textContent(value: string) { this.replaceChildren(value); }
     setAttribute(key: string, value: string) { this.attributes.set(key, value); }
+    getAttribute(key: string) { return this.attributes.get(key) ?? null; }
     append(...items) {
         for (const item of items) {
             if (item instanceof ElementStub) item.parentElement = this;
@@ -120,6 +122,7 @@ export function installDom(t: TestContext) {
     let counter = 0;
     const window = Object.assign(new EventTarget(), {
         innerWidth: 1024, innerHeight: 768,
+        matchMedia: () => Object.assign(new EventTarget(), { matches: true }),
         setTimeout(run, delay) { timers.set(++counter, { run, delay }); return counter; },
         clearTimeout(id) { timers.delete(id); },
         confirm: () => false

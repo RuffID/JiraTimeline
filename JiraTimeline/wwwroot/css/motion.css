@@ -1,0 +1,203 @@
+/* Интенсивность выбирается в той же панели, что и тема. */
+.motion-settings {
+    border-top: 1px solid var(--jt-line);
+    margin-top: 8px;
+    padding: 12px 4px 2px;
+}
+.motion-settings h3 { font-size: .9rem; margin: 0 0 8px 6px; }
+.motion-settings .segments { width: 100%; }
+.motion-settings .segments button { padding: 0 3px; font-size: .77rem; }
+.motion-hint { display: none; margin: 8px 6px 0; }
+@media (prefers-reduced-motion: reduce) { .motion-hint { display: block; } }
+
+body { isolation: isolate; }
+.previous-theme, body.motion-full:is(.theme-aurora, .theme-mesh, .theme-sage, .theme-midnight)::before {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
+}
+body.motion-full:is(.theme-aurora, .theme-mesh, .theme-sage, .theme-midnight)::before {
+    content: "";
+    background: var(--scene);
+    z-index: -2;
+    animation: drift 48s ease-in-out infinite alternate;
+}
+@keyframes drift {
+    0% { transform: scale(1.12) translate(-4%, 2%); }
+    55% { transform: scale(1.2) translate(3%, -5%); }
+    100% { transform: scale(1.14) translate(5%, 3%); }
+}
+.motion-on :is(.masthead, .workspace, .stat, .theme-panel, .segments, .control, .form-control, .form-select) {
+    transition: color .18s, background-color .22s, border-color .2s, box-shadow .2s, transform .18s;
+}
+.motion-on .segments { position: relative; }
+.motion-on .segments button { transition: color .15s; }
+.segments.sliding button { position: relative; z-index: 1; transition: none; }
+.segments.sliding [aria-pressed="true"] { background: transparent; box-shadow: none; }
+.segment-slide {
+    pointer-events: none;
+    position: absolute;
+    transform-origin: left center;
+    border-radius: 8px;
+    background: var(--jt-paper);
+    box-shadow: 0 1px 4px #25365e20;
+}
+
+/* Нативный dialog сразу отдаёт фокус. Браузер удерживает его в верхнем слое
+   только на время исчезновения, без задержки close и обработчиков отмены. */
+.motion-on dialog {
+    --closed: translateY(14px) scale(.96);
+    --duration: 210ms;
+    opacity: 0;
+    transform: var(--closed);
+    transition: opacity var(--duration) ease, transform var(--duration) cubic-bezier(.2,.8,.24,1);
+    transition-property: opacity, transform, display, overlay;
+    transition-behavior: allow-discrete;
+}
+.motion-on .drawer:not(.centered) { --closed: translateX(100%); --duration: 280ms; }
+.motion-on .drawer { flex-direction: column; overflow: hidden; }
+.motion-on dialog[open] { opacity: 1; transform: none; }
+.motion-on dialog:not([open]), .motion-on dialog:not([open])::backdrop { pointer-events: none; }
+.motion-on dialog::backdrop {
+    opacity: 0;
+    transition: opacity .21s, display .21s, overlay .21s;
+    transition-behavior: allow-discrete;
+}
+.motion-on dialog[open]::backdrop { opacity: 1; }
+.motion-on dialog:is(.popup, .centered)::backdrop { backdrop-filter: blur(3px); }
+.motion-on :is(.choice-popup, .theme-panel, .layout-options) {
+    transform-origin: top;
+    transition: opacity .15s, transform .18s, display .18s, overlay .18s, background-color .2s;
+    transition-behavior: allow-discrete;
+}
+.motion-on :is(.choice-popup:not(:popover-open), .theme-panel[hidden], .layout-options[hidden]) {
+    opacity: 0;
+    transform: translateY(-5px) scale(.98);
+    pointer-events: none;
+}
+.filter-drawer { display: grid; grid-template-rows: 1fr; }
+.filter-drawer .refine { min-height: 0; overflow: clip; }
+.motion-on .filter-drawer .refine { transition: padding-block .22s, margin-block .22s; }
+.motion-on :is(.notice, .filter-drawer) {
+    transition: opacity .18s, transform .21s, grid-template-rows .24s, padding-block .21s, display .24s;
+    transition-behavior: allow-discrete;
+}
+.motion-on .filter-drawer[hidden] .refine { padding-block: 0; margin-block: 0; }
+.motion-on :is(.filter-drawer, .notice)[hidden] {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-7px);
+    grid-template-rows: 0fr;
+    margin-block: 0;
+    padding-block: 0;
+}
+@starting-style {
+    .motion-on dialog[open] { opacity: 0; transform: var(--closed); }
+    .motion-on dialog[open]::backdrop { opacity: 0; }
+    .motion-on :is(.choice-popup:popover-open, .theme-panel:not([hidden]), .layout-options:not([hidden])) {
+        opacity: 0;
+        transform: translateY(-5px) scale(.98);
+    }
+    .motion-on .filter-drawer:not([hidden]) .refine { padding-block: 0; margin-block: 0; }
+    .motion-on :is(.filter-drawer, .notice):not([hidden]) {
+        opacity: 0;
+        transform: translateY(-7px);
+        grid-template-rows: 0fr;
+        margin-block: 0;
+        padding-block: 0;
+    }
+}
+.motion-on .auth .login { animation: welcome .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes welcome {
+    from { opacity: 0; transform: translateY(12px) scale(.98); }
+}
+
+/* Слой предыдущего представления не меняет прокрутку и не принимает события. */
+.viewport { position: relative; }
+.departing {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 3;
+}
+.departing.rows-only { visibility: hidden; }
+.departing .leaving-row { visibility: visible; }
+.motion-full .enter-board .interval {
+    transform-origin: left center;
+    animation: extend .48s cubic-bezier(.2,.7,.24,1) both;
+}
+@keyframes extend { from { scale: 0 1; } }
+
+.sync-progress {
+    position: fixed;
+    z-index: 12;
+    top: 0;
+    inset-inline: 0;
+    height: 3px;
+    overflow: hidden;
+    background: var(--jt-tint);
+}
+.sync-progress::after {
+    content: "";
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, var(--jt-brand), var(--jt-done), transparent);
+}
+.motion-on .sync-progress::after { animation: progress-sweep 1.4s ease-in-out infinite; }
+@keyframes progress-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.report-skeleton { display: none; }
+.syncing.loading-period .report-skeleton {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr 2fr;
+    gap: var(--jt-gap);
+    margin-bottom: var(--jt-gap);
+}
+.syncing.loading-period .stats { display: none; }
+.report-skeleton > div {
+    height: 108px;
+    background: var(--jt-paper);
+    border-radius: var(--jt-radius);
+    position: relative;
+    overflow: hidden;
+}
+.report-skeleton > div::before {
+    content: "";
+    position: absolute;
+    inset: 22px;
+    background: linear-gradient(var(--jt-soft), var(--jt-soft)) left top / 48% 13px no-repeat,
+        linear-gradient(var(--jt-soft), var(--jt-soft)) left bottom / 76% 27px no-repeat;
+}
+.syncing.loading-period .viewport { min-height: 255px; }
+.syncing.loading-period .viewport::before {
+    content: "";
+    position: absolute;
+    inset: 12px 20px;
+    visibility: visible;
+    background: repeating-linear-gradient(transparent 0 16px, var(--jt-soft) 16px 38px, transparent 38px 55px);
+}
+.motion-on .syncing.loading-period :is(.report-skeleton > div, .viewport)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    visibility: visible;
+    pointer-events: none;
+    background: linear-gradient(100deg, transparent 32%, var(--jt-paper) 50%, transparent 68%) 150% 0 / 300% 100%;
+    animation: shimmer 1.65s ease-in-out infinite;
+}
+@keyframes shimmer { to { background-position: -50% 0; } }
+@media (max-width: 960px) {
+    .syncing.loading-period .report-skeleton { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.motion-off *, .motion-off *::before, .motion-off *::after, .motion-off dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+}
+.motion-off button.stat:is(:hover, :focus-visible) { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+    body::before, body *, body *::before, body *::after, dialog::backdrop {
+        animation: none !important;
+        transition: none !important;
+    }
+}

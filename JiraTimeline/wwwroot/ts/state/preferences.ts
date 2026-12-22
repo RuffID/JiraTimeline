@@ -7,6 +7,8 @@ export type ReportView = "board" | "table" | "charts";
 export type ChartType = "bars" | "line" | "ring";
 export const themes = ["classic", "midnight", "aurora", "blueprint", "mesh", "graphite", "porcelain", "sage"] as const;
 export type Theme = typeof themes[number];
+export const motionLevels = ["off", "moderate", "full"] as const;
+export type MotionLevel = typeof motionLevels[number];
 
 export function isView(value: unknown): value is ReportView {
     return value === "board" || value === "table" || value === "charts";
@@ -22,6 +24,7 @@ export interface Preferences {
     view: ReportView;
     chart: ChartType;
     theme: Theme;
+    motion: MotionLevel;
     hideInactive: boolean;
     mergeTypes: boolean;
     mergeInsightTypes?: boolean;
@@ -41,7 +44,7 @@ export function loadPreferences(): Preferences {
 
 /** Период и открытая задача всегда принадлежат только текущей вкладке. */
 export function preferences(raw: string | null): Preferences {
-    const p: Preferences = { filters: defaults(), view: "board", chart: "bars", theme: "classic",
+    const p: Preferences = { filters: defaults(), view: "board", chart: "bars", theme: "classic", motion: "full",
         fit: false, center: false, hideInactive: false,
         mergeTypes: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
@@ -53,6 +56,7 @@ export function preferences(raw: string | null): Preferences {
     else if (data.board === false) p.view = "table";
     if (isChart(data.chart)) p.chart = data.chart;
     if (data.theme && themes.includes(data.theme)) p.theme = data.theme;
+    if (data.motion && motionLevels.includes(data.motion)) p.motion = data.motion;
     if (typeof data.mergeInsightTypes === "boolean") p.mergeInsightTypes = data.mergeInsightTypes;
     for (const key of ["fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes"] as const) {
         if (typeof data[key] === "boolean") p[key] = data[key];

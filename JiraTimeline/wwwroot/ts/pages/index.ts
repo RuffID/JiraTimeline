@@ -15,11 +15,13 @@ let loading: AbortController | undefined;
 let refreshingKey: string | undefined;
 
 function notice(message = "") {
-    el("error").textContent = message;
+    if (message) el("error").textContent = message;
     el("error").hidden = !message;
 }
 
 function setSyncBusy(busy: boolean) {
+    el("progress").hidden = !busy;
+    el("app").classList.toggle("syncing", busy);
     const button = el<HTMLButtonElement>("sync");
     button.disabled = busy;
     button.classList.toggle("busy", busy);
@@ -85,7 +87,7 @@ async function load(id: number) {
     el("app").classList.remove("loading-period");
     stamp = data.updated ? "Обновлено " + dateLabel(data.updated) : "Нет загрузок";
     el("stamp").textContent = stamp;
-    el("warning").textContent = data.warning ?? "";
+    if (data.warning) el("warning").textContent = data.warning;
     el("warning").hidden = !data.warning;
     el("backup").hidden = !data.previousUpdated;
     el("backup-date").textContent = data.previousUpdated ? "Предыдущий отчёт от " + dateLabel(data.previousUpdated) : "";
@@ -109,7 +111,10 @@ async function status(id: number) {
     }
     if (state.checkedAt && !state.error) stamp = "Обновлено " + dateLabel(state.checkedAt);
     el("stamp").textContent = stamp;
-    if (needsReport(loaded?.version, state) || el("app").classList.contains("loading-period")) await load(id);
+    if (needsReport(loaded?.version, state) || el("app").classList.contains("loading-period")) {
+        setSyncBusy(true);
+        await load(id);
+    }
     if (id !== epoch) return;
     setSyncBusy(false);
     finishIssueRefresh(state.error ?? "Задача и списания обновлены.");

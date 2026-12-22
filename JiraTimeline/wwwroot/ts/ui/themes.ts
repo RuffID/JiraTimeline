@@ -1,5 +1,6 @@
 import { el, node } from "../shared/dom.js";
 import { themes, type Theme } from "../state/preferences.js";
+import { motion, play } from "../shared/motion.js";
 
 const captions: Record<Theme, [string, string]> = {
     classic: ["Оригинал", "Светлый фон без текстуры"],
@@ -13,6 +14,14 @@ const captions: Record<Theme, [string, string]> = {
 };
 
 export function applyTheme(theme: Theme) {
+    const body = document.body;
+    if (body.classList.contains("theme-" + theme)) return;
+    if (motion() !== "off" && themes.some(name => body.classList.contains("theme-" + name))) {
+        const layer = node("div", "previous-theme");
+        layer.style.background = getComputedStyle(body).getPropertyValue("--scene");
+        body.append(layer);
+        play(layer, [{ opacity: 1 }, { opacity: 0 }], 260, () => layer.remove());
+    }
     for (const name of themes) document.body.classList.toggle("theme-" + name, name === theme);
     const dark = theme === "midnight" || theme === "graphite";
     document.body.classList.toggle("dark-palette", dark);
@@ -94,7 +103,8 @@ export function bindThemes(initial: Theme, save: (theme: Theme) => void) {
             event.preventDefault();
             toggle(false);
             trigger.focus();
-        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp")
+            && (event.target === trigger || event.target instanceof Node && options.contains(event.target))) {
             event.preventDefault();
             const step = event.key === "ArrowDown" ? 1 : -1;
             const current = option(event.target);

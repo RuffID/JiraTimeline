@@ -3,6 +3,7 @@ import { chartSeries, chartStep, type ChartSeries, type Trend } from "../state/c
 import type { ProjectGroup } from "../state/groups.js";
 import type { ChartType } from "../state/preferences.js";
 import type { Row } from "../state/report.js";
+import { ChartMotion } from "./chartMotion.js";
 
 const percent = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 });
 
@@ -42,26 +43,14 @@ function breakdown(series: ChartSeries[], spent: number, projects: boolean) {
     return { list, rows, scroll };
 }
 
-function arcPoint(fraction: number) {
-    const angle = fraction * 2 * Math.PI;
-    return (50 + 43 * Math.sin(angle)) + " " + (50 - 43 * Math.cos(angle));
-}
-
-function ring(series: ChartSeries[], spent: number, legend: ReturnType<typeof breakdown>) {
+function ring(series: ChartSeries[], spent: number, legend: ReturnType<typeof breakdown>, animation: ChartMotion) {
     const body = node("div", "chart-ring-wrap");
     const circle = node("div", "chart-ring");
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 100 100");
     svg.setAttribute("aria-hidden", "true");
-    let sum = 0;
-    const sectors = series.map((item, index) => {
-        const start = sum / spent;
-        sum += item.spent;
+    const sectors = series.map((_, index) => {
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        // Совпадающие концы одной SVG-дуги не рисуют полную окружность.
-        const arc = series.length === 1 ? "M50 7 A43 43 0 0 1 50 93 A43 43 0 0 1 50 7"
-            : "M" + arcPoint(start) + " A43 43 0 " + (item.spent > spent / 2 ? 1 : 0) + " 1 " + arcPoint(sum / spent);
-        path.setAttribute("d", arc);
         path.setAttribute("stroke", color(index));
         Object.assign(path.dataset, legend.rows[index].dataset);
         svg.append(path);
@@ -69,6 +58,7 @@ function ring(series: ChartSeries[], spent: number, legend: ReturnType<typeof br
     });
     const center = node("div", "chart-total");
     const total = [node("span", "muted", "Всего списано"), node("strong", "", hours(spent))];
+    animation.ring(svg, sectors, series, spent, total[1]);
     center.append(...total);
     circle.append(svg, center);
     body.append(circle);
@@ -111,24 +101,6 @@ function ring(series: ChartSeries[], spent: number, legend: ReturnType<typeof br
     return body;
 }
 
-function drawLine(plot: HTMLElement, values: number[], maximum: number) {
-    const points = values.map((value, i) => ({
-        x: (i + .5) * 100 / values.length, y: 100 - value * 100 / maximum
-    }));
-    const area = node("div", "chart-area");
-    const outline = points.map(p => p.x + "% " + p.y + "%");
-    area.style.clipPath = "polygon(" + [points[0].x + "% 100%", ...outline, points.at(-1)!.x + "% 100%"].join(",") + ")";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("preserveAspectRatio", "none");
-    svg.setAttribute("aria-hidden", "true");
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", points.map(p => p.x + "," + p.y).join(" "));
-    line.setAttribute("vector-effect", "non-scaling-stroke");
-    svg.append(line);
-    plot.append(area, svg);
-}
-
 function bindCursor(plot: HTMLElement, columns: HTMLElement[], trend: Trend, readout: HTMLElement) {
     const peak = Math.max(...trend.values);
     let active = -1;
@@ -168,7 +140,7 @@ function bindCursor(plot: HTMLElement, columns: HTMLElement[], trend: Trend, rea
     select(trend.values.indexOf(peak));
 }
 
-function dynamics(trend: Trend, series: ChartSeries[], line: boolean) {
+function dynamics(trend: Trend, series: ChartSeries[], line: boolean, animation: ChartMotion) {
     const { parts, values } = trend;
     const step = chartStep(Math.max(...values));
     const maximum = step * 4;
@@ -185,7 +157,7 @@ function dynamics(trend: Trend, series: ChartSeries[], line: boolean) {
         rule.style.bottom = i * 25 + "%";
         plot.append(rule);
     }
-    if (line) drawLine(plot, values, maximum);
+    const dots: HTMLElement[] = [];
     const days = parts[0].unit === "day" && parts.length > 14;
     const showMonth = days && new Date(parts[0].start).getMonth() !== new Date(parts.at(-1)!.start).getMonth();
     const short = days && !showMonth;
@@ -195,18 +167,11 @@ function dynamics(trend: Trend, series: ChartSeries[], line: boolean) {
         column.dataset.point = String(i);
         if (line) {
             const dot = node("span", "chart-dot");
-            dot.style.bottom = values[i] / maximum * 100 + "%";
+            dots.push(dot);
             column.append(dot);
         } else {
             const stack = node("div", "chart-stack");
-            series.forEach((item, index) => {
-                if (!item.values[i]) return;
-                const bar = node("span");
-                bar.style.height = item.values[i] / maximum * 100 + "%";
-                bar.style.background = color(index);
-                bar.title = item.key + " · " + hours(item.values[i]);
-                stack.append(bar);
-            });
+            animation.stack(stack, trend, i, maximum, series, color);
             column.append(stack);
         }
         const label = node("span", "chart-tick", showMonth
@@ -214,20 +179,23 @@ function dynamics(trend: Trend, series: ChartSeries[], line: boolean) {
         if (i % Math.ceil(parts.length / (short ? 20 : 9))) label.classList.add("sparse");
         if (i % Math.ceil(parts.length / (short ? 8 : 3))) label.classList.add("compact");
         column.append(label);
-        plot.append(column);
         return column;
     });
+    if (line) animation.line(plot, trend, maximum, dots);
+    plot.append(...columns);
     bindCursor(plot, columns, trend, readout);
     frame.append(scale, plot);
     card.append(header, frame);
     return card;
 }
 
-export function reportChart(type: ChartType, trend: Trend, rows: Row[], groups?: ProjectGroup[]) {
+export function reportChart(type: ChartType, trend: Trend, rows: Row[], groups?: ProjectGroup[], previous?: HTMLElement) {
     const series = chartSeries(trend, rows, groups, type === "bars");
     const chart = node("div", "report-chart");
+    const animation = new ChartMotion(chart, previous);
     const legend = breakdown(series, trend.spent, !!groups);
-    chart.append(type === "ring" ? ring(series, trend.spent, legend) : dynamics(trend, series, type === "line"),
+    chart.append(type === "ring" ? ring(series, trend.spent, legend, animation) : dynamics(trend, series, type === "line", animation),
         legend.list);
+    animation.start();
     return chart;
 }

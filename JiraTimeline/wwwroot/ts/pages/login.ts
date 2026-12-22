@@ -2,6 +2,7 @@ import { el } from "../shared/dom.js";
 import { sendJsonRequest } from "../shared/http.js";
 import { loadPreferences } from "../state/preferences.js";
 import { applyTheme } from "../ui/themes.js";
+import { play, setMotion } from "../shared/motion.js";
 
 async function login(form: HTMLFormElement, target: string) {
     const button = el<HTMLButtonElement>("signin");
@@ -19,11 +20,14 @@ async function login(form: HTMLFormElement, target: string) {
         error.textContent = reason instanceof Error ? reason.message : "Не удалось войти.";
         error.hidden = false;
         button.disabled = false;
+        play(form, [0, -5, 5, -3, 3, 0].map(x => ({ transform: "translateX(" + x + "px)" })), 310);
     }
 }
 
 function init() {
-    applyTheme(loadPreferences().theme);
+    const prefs = loadPreferences();
+    setMotion(prefs.motion);
+    applyTheme(prefs.theme);
     const form = el<HTMLFormElement>("login");
     const target = form.dataset.target;
     if (!target) throw new Error("Не задана страница отчёта.");

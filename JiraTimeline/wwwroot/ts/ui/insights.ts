@@ -4,6 +4,7 @@ import { authors, groupProjects, insightRows } from "../state/groups.js";
 import { typeDirectory, typeSelection } from "../state/catalog.js";
 import type { Row } from "../state/report.js";
 import { badge } from "./views.js";
+import { press } from "./segments.js";
 import { addProjectIcon, addTypeIcon, avatar } from "./identity.js";
 import { bindTypeMode, choiceOption, refreshChoices } from "./choices.js";
 
@@ -28,8 +29,8 @@ function ranking(rows: Row[], select: (id: string) => void) {
     const byIssues = node("button", "", "Задачи с участием");
     controls.append(byHours, byIssues);
     function show(field: "spent" | "issues") {
-        byHours.setAttribute("aria-pressed", String(field === "spent"));
-        byIssues.setAttribute("aria-pressed", String(field === "issues"));
+        press(byHours, field === "spent");
+        press(byIssues, field === "issues");
         const sorted = authors(rows, field);
         let rank = 0;
         list.replaceChildren(...sorted.map((person, i) => {

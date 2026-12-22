@@ -100,6 +100,10 @@
     box-shadow: 0 18px 54px #1616362b, 0 2px 6px #1616360a;
 }
 .theme-panel h2 { font-size: 1rem; padding: 6px 10px 10px; }
+@media (min-height: 430px) {
+    .theme-panel { display: flex; flex-direction: column; }
+    .theme-options { overflow-y: auto; scrollbar-width: thin; }
+}
 .theme-option {
     display: grid;
     grid-template-columns: 58px minmax(0, 1fr) 18px;
