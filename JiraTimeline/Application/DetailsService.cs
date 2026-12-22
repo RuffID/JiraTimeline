@@ -4,7 +4,8 @@ using JiraTimeline.Application.Models;
 namespace JiraTimeline.Application;
 
 /// <summary>Проверяет доступ к детальным данным и ограничивает повторные обращения за изображениями.</summary>
-public class DetailsService(IJiraSource source, IDetailStore store, IAvatarReader reader, TimeProvider clock)
+public class DetailsService(
+    IJiraSource source, IDetailStore store, IAvatarReader reader, TimeProvider clock)
 {
     /// <summary>Извлекает текст только по ключу задачи и ID списания из текущего снимка.</summary>
     public async Task<ServiceResult<string>> CommentAsync(ClaimsPrincipal user, string key, string id, CancellationToken ct)
@@ -23,7 +24,7 @@ public class DetailsService(IJiraSource source, IDetailStore store, IAvatarReade
         return ServiceResult<string>.Success(value);
     }
 
-    /// <summary>Браузер передаёт только ID. Внешний адрес уже получен при импорте с сайта Jira.</summary>
+    /// <summary>Внешний адрес получен при импорте или чтении открытого обсуждения.</summary>
     public async Task<Avatar?> AvatarAsync(ClaimsPrincipal user, string id, CancellationToken ct)
     {
         if (!Dashboard.IsAdmin(user))
@@ -57,6 +58,7 @@ public class DetailsService(IJiraSource source, IDetailStore store, IAvatarReade
         }
 
         await store.CacheAsync(source.Site, id, entry.Url, avatar, now, ct);
+
         return avatar;
     }
 }

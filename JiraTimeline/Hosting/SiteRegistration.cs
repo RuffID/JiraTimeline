@@ -103,7 +103,7 @@ public static class SiteRegistration
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", pair);
             http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             http.Timeout = TimeSpan.FromSeconds(60);
-        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
         {
             AllowAutoRedirect = false,
             UseCookies = false
@@ -116,6 +116,8 @@ public static class SiteRegistration
         });
         services.AddScoped<IJiraSource, JiraReader>();
         services.AddScoped<IDiscussionSource, DiscussionReader>();
+        services.AddScoped<IImageSource, ImageReader>();
+        services.AddScoped<ImageService>();
         services.AddHttpClient<IAvatarReader, AvatarReader>().RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
             {
@@ -139,6 +141,8 @@ public static class SiteRegistration
         services.AddEfCoreContext<TimelineContext, TimelineContext>();
         services.AddEfCoreBaseRepositories<TimelineContext>();
         services.AddScoped<IReportStore, ReportStore>();
+        services.AddScoped<IUserStore, ReportStore>();
+        services.AddScoped<IIconStore, IconStore>();
         services.AddRelationalMaintenance<TimelineContext>();
         services.AddScoped<IPostgresTools, PostgresTools>();
         services.AddScoped(provider => new MaintenanceRuntime(directory, provider.GetRequiredService<IPostgresTools>()));

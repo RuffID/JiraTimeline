@@ -18,6 +18,7 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
             return;
         }
 
+        IReadOnlyList<JiraUser> directory = await source.ReadUsersAsync(ct);
         List<Issue> issues = [];
         await foreach (Issue issue in source.ReadAsync(ct))
         {
@@ -26,14 +27,50 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
         }
 
         Report report = new(source.Site, clock.GetUtcNow(), issues, projects);
-        await store.ReplaceAsync(report, ct);
+        IReadOnlyCollection<JiraUser> users = CollectUsers(directory, issues);
+        await store.ReplaceAsync(report, users, ct);
+
         string initiator = "Администратор";
         if (queue.Current().Scheduled)
         {
             initiator = "Планировщик";
         }
 
-        logger.LogInformation("{Initiator} обновил отчёт. Проектов {Projects}, задач {Count}, списаний {Entries}",
-            initiator, projects.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
+        logger.LogInformation("{Initiator} обновил отчёт. Проектов {Projects}, пользователей {Users}, задач {Count}, списаний {Entries}",
+            initiator, projects.Count, users.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
+    }
+
+    /// <summary>Дополняет справочник участниками задач, сохраняя приоритет профиля из Jira.</summary>
+    private static IReadOnlyCollection<JiraUser> CollectUsers(IReadOnlyList<JiraUser> directory, List<Issue> issues)
+    {
+        Dictionary<string, JiraUser> users = directory.ToDictionary(user => user.AccountId);
+        foreach (Issue issue in issues)
+        {
+            if (issue.AssigneeId.Length > 0)
+            {
+                Include(new JiraUser(issue.AssigneeId, issue.Assignee, issue.AssigneeAvatarUrl));
+            }
+        }
+
+        foreach (var group in issues.SelectMany(issue => issue.Entries).GroupBy(entry => entry.AuthorId))
+        {
+            TimeEntry latest = group.MaxBy(entry => entry.Started)!;
+            TimeEntry? avatar = group.Where(entry => !string.IsNullOrWhiteSpace(entry.AvatarUrl)).MaxBy(entry => entry.Started);
+            Include(new JiraUser(latest.AuthorId, latest.Author, avatar?.AvatarUrl));
+        }
+
+        return users.Values;
+
+        void Include(JiraUser candidate)
+        {
+            if (!users.TryGetValue(candidate.AccountId, out JiraUser? current))
+            {
+                users.Add(candidate.AccountId, candidate);
+            }
+            else if (string.IsNullOrWhiteSpace(current.AvatarUrl) && !string.IsNullOrWhiteSpace(candidate.AvatarUrl))
+            {
+                users[candidate.AccountId] = current with { AvatarUrl = candidate.AvatarUrl };
+            }
+        }
     }
 }

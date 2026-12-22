@@ -1,23 +1,67 @@
 /* Сводка в настройках относится ко всему снимку, отдельно от фильтров отчёта. */
+.settings-popup, .catalog-popup { width: min(660px, calc(100vw - 24px)); }
 .storage-summary {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    padding-bottom: 20px;
+    padding-bottom: 12px;
     margin-bottom: 18px;
     border-bottom: 1px solid var(--jt-line);
 }
-.storage-summary h3 { grid-column: 1 / -1; color: var(--jt-muted); font-weight: 500; font-size: .86rem; }
-.storage-summary div {
+.catalog-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; --jt-control: 30px; }
+.catalog-head h3 { margin: 0 auto 0 0; color: var(--jt-muted); font-weight: 500; font-size: .86rem; }
+.catalog-strip {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 3px 2px 10px;
+    scrollbar-width: thin;
+    scrollbar-color: #bac3d4 transparent;
+    user-select: none;
+}
+.catalog-card {
     display: grid;
-    gap: 4px;
+    flex: 0 0 155px;
+    text-align: left;
+    gap: 6px;
+    cursor: grab;
+    border: 1px solid transparent;
     padding: 12px 16px;
     border-radius: 12px;
     background: linear-gradient(120deg, #f3f1ff, #ece9ff);
     color: var(--jt-hover);
 }
-.storage-summary div:last-child { background: linear-gradient(120deg, #eafaf5, #dcf4ef); color: #076753; }
+.catalog-card:nth-child(3n+2) { background: linear-gradient(120deg, #eafaf5, #dcf4ef); color: #076753; }
+.catalog-card:nth-child(3n) { background: linear-gradient(120deg, #edf5ff, #dceaff); color: #23558c; }
+.catalog-card span { font-size: .82rem; white-space: nowrap; }
+.catalog-card strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.catalog-card:enabled strong::after { content: "↗"; font-size: .95rem; opacity: .7; }
+.catalog-card:enabled:hover { border-color: currentColor; }
+.catalog-strip.dragging, .catalog-strip.dragging .catalog-card { cursor: grabbing; }
 .storage-summary strong { font-size: 1.65rem; line-height: 1.25; }
+.catalog-popup[open] { display: flex; flex-direction: column; }
+.catalog-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.catalog-tools span { flex: none; font-size: .83rem; }
+.catalog-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 8px;
+    overflow: auto;
+    max-height: 54dvh;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    border: 1px solid var(--jt-line);
+    border-radius: 12px;
+}
+.catalog-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
+.catalog-row + .catalog-row { border-top: 1px solid var(--jt-line); }
+.catalog-row:nth-child(even) { background: #f9faff; }
+.catalog-row .face { width: 32px; }
+.catalog-row .project-icon, .breakdown .project-icon { width: 24px; height: 24px; border-radius: 6px; }
+.catalog-row .status-tag { max-width: 46%; }
+.catalog-row .ticket { flex: none; max-width: 35%; }
+.catalog-row .type-label { color: var(--jt-brand); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+    .catalog-strip:not(.dragging) { scroll-behavior: smooth; }
+}
 
 /* Интерактивны три показателя. Гистограмма остаётся обзором распределения. */
 button.stat { text-align: left; transition: transform .18s, box-shadow .18s, border-color .18s; }
@@ -29,6 +73,10 @@ button.stat:is(:hover, :focus-visible) {
 }
 button.stat:hover > span::after { color: var(--jt-brand); }
 .insights { width: min(710px, calc(100vw - 24px)); }
+.insights[open], .insights-content { display: flex; flex-direction: column; min-height: 0; }
+.insight-controls:not([hidden]) { display: flex; gap: 10px; padding: 2px 3px 14px; }
+.insight-controls > .form-select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.insight-controls > .control { flex: none; }
 .insights .segments { margin-bottom: 14px; }
 .breakdown-list { max-height: 53dvh; padding: 3px; }
 .breakdown {
@@ -68,7 +116,8 @@ button.stat:hover > span::after { color: var(--jt-brand); }
     aspect-ratio: 1;
 }
 .face { position: relative; overflow: hidden; width: 40px; background: var(--jt-life); color: var(--jt-brand); }
-.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.face img.loaded { opacity: 1; }
 .rank-1 { color: #785005; background: linear-gradient(135deg, #fff5c3, #ffd165); }
 .rank-2 { color: #45536b; background: linear-gradient(135deg, #f3f6fa, #cbd6e5); }
 .rank-3 { color: #793e21; background: linear-gradient(135deg, #ffefdc, #edb18e); }

@@ -12,6 +12,12 @@ export interface ProjectGroup {
 }
 export interface Author { id: string; name: string; spent: number; issues: number }
 
+/** Выбор в расшифровке не меняет порядок строк основного отчёта. */
+export function insightRows(rows: Row[], project: string, descending: boolean) {
+    return rows.filter(row => !project || row.issue.project === project)
+        .sort((a, b) => (a.spent - b.spent) * (descending ? -1 : 1));
+}
+
 /** Справочник даёт названия. Состав и суммы зависят только от прошедших фильтр задач. */
 export function groupProjects(rows: Row[], projects: JiraProject[] | null, field: ProjectOrder, descending: boolean) {
     const names = new Map(projects?.map(item => [item.key, item.name]));

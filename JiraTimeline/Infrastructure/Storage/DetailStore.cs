@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace JiraTimeline.Infrastructure.Storage;
 
 /// <summary>Читает один комментарий или один аватар по требованию.</summary>
-public class DetailStore(IContextQueryRepository<ImportRow, TimelineContext> imports,
+public class DetailStore(
+    IContextQueryRepository<ImportRow, TimelineContext> imports,
+    IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
     IContextQueryRepository<EntryRow, TimelineContext> entries,
     IContextQueryRepository<AvatarRow, TimelineContext> avatars) : IDetailStore
 {
@@ -16,6 +18,24 @@ public class DetailStore(IContextQueryRepository<ImportRow, TimelineContext> imp
     {
         return imports.Query(asNoTracking: true)
             .AnyAsync(report => report.Site == site && report.Issues.Any(issue => issue.Key == key), ct);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> HasTypeAsync(string site, string id, CancellationToken ct)
+    {
+        return imports.Query(asNoTracking: true)
+            .AnyAsync(report => report.Site == site && report.Issues.Any(issue => issue.TypeId == id), ct);
+    }
+
+    /// <inheritdoc />
+    public Task<string?> ProjectIdAsync(string site, string key, CancellationToken ct)
+    {
+        return catalogs.Query(asNoTracking: true)
+            .Where(catalog => catalog.Site == site)
+            .SelectMany(catalog => catalog.Projects)
+            .Where(project => project.Key == key)
+            .Select(project => project.Id)
+            .SingleOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />
@@ -44,7 +64,7 @@ public class DetailStore(IContextQueryRepository<ImportRow, TimelineContext> imp
     {
         AvatarRow? row = await avatars.Query(asNoTracking: true)
             .SingleOrDefaultAsync(item => item.Site == site && item.Id == id, ct);
-        if (row is null)
+        if (string.IsNullOrWhiteSpace(row?.Url))
         {
             return null;
         }

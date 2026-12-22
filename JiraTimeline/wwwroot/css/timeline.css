@@ -4,6 +4,7 @@
  * На узких экранах правый итог уезжает вместе с осью, слева остаётся ключ.
  */
 .viewport {
+    container-type: inline-size;
     max-height: max(360px, 62vh);
     overflow: auto;
     border-block: 1px solid var(--jt-line);
@@ -21,15 +22,19 @@
 }
 .board {
     /* --axis-min рассчитывается по количеству отметок, без зависимости от ширины окна. */
-    min-width: calc(var(--name-width) + var(--axis-min) + var(--sum-width));
+    width: calc(var(--name-width) + var(--axis-min) + var(--sum-width));
+    min-width: 100%;
 }
 .board-row {
     display: grid;
-    grid-template-columns: var(--name-width) minmax(0, 1fr) var(--sum-width);
+    grid-template-columns: var(--name-width) var(--axis-min) minmax(var(--sum-width), 1fr);
     align-items: stretch;
     width: 100%;
     background: var(--row);
     text-align: left;
+}
+.board.fit-axis .board-row {
+    grid-template-columns: var(--name-width) minmax(var(--axis-min), 1fr) var(--sum-width);
 }
 .board-head, .tasks thead {
     position: sticky;
@@ -57,8 +62,11 @@
     min-width: 0;
     background: var(--row);
 }
-.pin { left: 0; gap: 2px; box-shadow: 1px 0 var(--jt-line); }
-.amount { right: 0; text-align: right; box-shadow: -1px 0 var(--jt-line); font-weight: 650; }
+/* После сужения окна часть широкой закреплённой колонки можно прокрутить за край. */
+.pin { left: min(0px, 52cqw - var(--name-width)); gap: 2px; box-shadow: 1px 0 var(--jt-line); }
+.amount { right: min(0px, 32cqw - var(--sum-width)); text-align: right; box-shadow: -1px 0 var(--jt-line); font-weight: 650; }
+.board-head .amount { padding-inline: 12px; }
+.board-item .amount { overflow-wrap: anywhere; }
 .ticket { font-size: .765rem; color: var(--jt-brand); font-weight: 700; letter-spacing: .018em; overflow-wrap: anywhere; }
 .pin .truncate { font-size: .87rem; font-weight: 550; }
 
@@ -96,7 +104,6 @@
     transform: translateX(-50%);
     width: 10px;
     height: var(--bar-height);
-    border-radius: 4px 4px 2px 2px;
     background: linear-gradient(#7068e9, #4541af);
     box-shadow: 0 0 0 1px #ffffffc9;
 }
@@ -121,26 +128,51 @@
 
 .legend, .legend span { display: flex; align-items: center; gap: 7px; }
 .legend { gap: 17px; flex-wrap: wrap; }
-.legend span::before { content: ""; height: 15px; width: 8px; background: var(--jt-work); border-radius: 3px 3px 1px 1px; }
+.legend span::before { content: ""; height: 15px; width: 8px; background: var(--jt-work); }
 .legend span:first-child::before { width: 22px; background: var(--jt-life); border-radius: 4px; }
 .legend span:last-child::before { border-radius: 0; }
 
-/* Таблица использует нативную раскладку: длинные заголовки задач переносятся,
- * даты, ключи и суммы не распадаются на несколько строк. */
+/* Сначала измеряем нативную раскладку, затем фиксируем размеры заголовков. */
 .tasks { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; font-size: .85rem; }
+.tasks.fixed-columns { table-layout: fixed; }
 .tasks th, .tasks td { padding-inline: var(--pad); background: var(--row); }
 .tasks :is(th, td):not(:last-child) { border-right: 1px solid var(--jt-line); }
+.tasks th { position: relative; }
 .tasks th button { display: block; min-height: 44px; font-weight: 600; }
+.column-grip {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: 12px;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    outline-offset: -2px;
+}
+.column-grip.leading { right: auto; left: 0; }
+.column-grip::after {
+    content: "";
+    position: absolute;
+    inset: 25% 3px 25% auto;
+    width: 2px;
+    border-radius: 2px;
+    background: #c3cada;
+}
+.column-grip.leading::after { left: 3px; }
+.column-grip:is(:hover, :focus-visible, .dragging)::after { inset-block: 8%; background: var(--jt-brand); }
+.viewport:has(.dragging) { cursor: col-resize; user-select: none; }
 .tasks th[aria-sort] { color: var(--jt-brand); }
 .tasks tbody tr { cursor: pointer; }
 .tasks td { border-bottom: 1px solid var(--rule); height: 56px; padding-block: 8px; }
-.tasks :is(th, td):first-child { position: sticky; left: 0; z-index: 2; }
-.tasks td:nth-child(2) { white-space: normal; min-width: var(--name-width); overflow-wrap: anywhere; }
+.tasks :is(th, td):first-child { position: sticky; left: min(0px, 50cqw - var(--key-width, 0px)); z-index: 2; }
+.tasks td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.tasks:not(.fixed-columns) td:nth-child(2) { min-width: var(--name-width); }
+.tasks td:is(:first-child, :nth-child(3)) { white-space: normal; overflow-wrap: anywhere; }
 .tasks td:nth-child(3) { font-weight: 650; }
 
 @media (max-width: 760px) {
     .board, .tasks { --name-width: clamp(132px, 42vw, 210px); --sum-width: 104px; --pad: 12px; }
-    .amount { position: static; }
+    .amount { position: relative; right: auto; }
     .pin .truncate { font-size: .8rem; }
     .legend { font-size: .74rem; gap: 12px; }
 }

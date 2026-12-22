@@ -49,7 +49,7 @@ public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<Sy
         return code switch
         {
             HttpStatusCode.Unauthorized => "Jira не приняла email или обычный API-токен.",
-            HttpStatusCode.Forbidden => "Нет доступа к Jira. Проверьте права на задачи и списания.",
+            HttpStatusCode.Forbidden => "Нет доступа к Jira. Проверьте права на задачи, списания и просмотр пользователей (Browse users and groups).",
             HttpStatusCode.TooManyRequests => "Достигнут лимит запросов Jira. Повторите позже.",
             HttpStatusCode.BadRequest => "Jira отклонила запрос данных. Проверьте журнал сервера.",
             _ => $"Jira вернула HTTP {(int)code}. Отчёт не изменён."

@@ -1,3 +1,4 @@
+import { addProjectIcon, addTypeIcon } from "./identity.js";
 import type { ProjectGroup } from "../state/groups.js";
 import { dateLabel, hours, node } from "../shared/dom.js";
 import { position, ticks, type Period, type Tick } from "../state/range.js";
@@ -78,7 +79,11 @@ export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): H
     const width = parts.length <= 14 ? 82 : 42;
     board.style.setProperty("--axis-min", parts.length * width + "px");
     const header = node("div", "board-row board-head");
-    header.append(node("span", "pin", groups ? "Проект" : "Задача"), scale(range, parts), node("span", "amount", "Списано"));
+    const title = node("span", "pin", groups ? "Проект" : "Задача");
+    title.dataset.column = groups ? "name" : "summary";
+    const spent = node("span", "amount", "Списано");
+    spent.dataset.column = "spent";
+    header.append(title, scale(range, parts), spent);
     board.append(header);
 
     const lines = node("div", "grid-lines");
@@ -96,7 +101,9 @@ export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): H
             item.dataset.drill = group.key;
             const title = node("span", "pin");
             title.title = group.name + " · задач " + group.issues;
-            title.append(node("span", "ticket", group.key), node("span", "truncate", group.name));
+            const key = node("span", "ticket project-label", group.key);
+            addProjectIcon(key, group.key, group.name);
+            title.append(key, node("span", "truncate", group.name));
             item.append(title, projectTrack(group.key, cells[index], range, parts, lines, peak),
                 node("span", "amount", hours(group.spent)));
             board.append(item);
@@ -111,7 +118,9 @@ export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): H
         item.dataset.key = task.key;
         const title = node("span", "pin");
         title.title = task.key + " · " + task.summary;
-        title.append(node("span", "ticket", task.key), node("span", "truncate", task.summary));
+        const key = node("span", "ticket type-label", task.key);
+        addTypeIcon(key, task.typeId, task.type);
+        title.append(key, node("span", "truncate", task.summary));
         const amount = node("span", "amount", hours(row.spent));
         amount.title = "За всё время · " + hours(total(task.entries));
         item.append(title, track(row, range, parts, lines, amounts[index], peak), amount);

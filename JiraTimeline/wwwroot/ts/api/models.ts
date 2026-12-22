@@ -1,6 +1,7 @@
 export interface IssueComment {
     id: string;
     author: string;
+    authorId: string | null;
     created: string;
     updated: string | null;
     text: string;
@@ -20,6 +21,7 @@ export interface Issue {
     summary: string;
     project: string;
     type: string;
+    typeId: string | null;
     status: string;
     statusColor: string | null;
     priority: string;

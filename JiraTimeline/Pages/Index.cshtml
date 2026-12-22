@@ -8,6 +8,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f6fa" />
     <title>Трудозатраты · JiraTimeline</title>
+    <link rel="icon" type="image/svg+xml" sizes="any" href="~/favicon.svg" asp-append-version="true" />
     <link rel="stylesheet" href="~/lib/bootstrap/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/foundation.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
@@ -59,15 +60,25 @@
             <h1>Трудозатраты</h1>
             <div class="dates">
                 <div class="segments" role="group" aria-label="Масштаб">
+                    <button type="button" class="period-step" data-prev hidden title="Предыдущий период" aria-label="Предыдущий период"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
                     <button data-period="day">День</button>
                     <button data-period="week">Неделя</button>
                     <button data-period="month">Месяц</button>
+                    <button type="button" class="period-step" data-next hidden title="Следующий период" aria-label="Следующий период"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
                 </div>
-                <div class="arrows">
-                    <button type="button" class="control icon-button" data-prev title="Назад" aria-label="Назад"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
-                    <label class="visually-hidden" for="month">Месяц и год</label>
-                    <select class="form-select" id="month" name="month" data-month></select>
-                    <button type="button" class="control icon-button" data-next title="Вперёд" aria-label="Вперёд"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+                <div class="calendar-pickers">
+                    <div class="arrows">
+                        <button type="button" class="control icon-button" data-prev-month title="Предыдущий месяц" aria-label="Предыдущий месяц"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
+                        <label class="visually-hidden" for="month">Месяц</label>
+                        <select class="form-select" id="month" name="month" data-month></select>
+                        <button type="button" class="control icon-button" data-next-month title="Следующий месяц" aria-label="Следующий месяц"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+                    </div>
+                    <div class="arrows">
+                        <button type="button" class="control icon-button" data-prev-year title="Предыдущий год" aria-label="Предыдущий год"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
+                        <label class="visually-hidden" for="year">Год</label>
+                        <select class="form-select" id="year" name="year" data-year></select>
+                        <button type="button" class="control icon-button" data-next-year title="Следующий год" aria-label="Следующий год"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+                    </div>
                 </div>
                 <div class="period-inputs">
                     <label for="from">С</label><input class="form-control" type="date" id="from" name="from" data-from required />
@@ -191,7 +202,13 @@
     </div>
     <div class="discussion-scroll" data-discussion-scroll tabindex="0">
         <table class="discussion-table">
-            <thead><tr><th scope="col">Автор</th><th scope="col">Дата</th><th scope="col">Комментарий</th></tr></thead>
+            <thead><tr>
+                <th scope="col">Автор</th>
+                <th scope="col" data-comment-order aria-sort="descending">
+                    <button type="button" class="comment-sort" data-comment-sort>Дата ↓</button>
+                </th>
+                <th scope="col">Комментарий</th>
+            </tr></thead>
             <tbody data-comments></tbody>
         </table>
     </div>
@@ -202,12 +219,30 @@
         <button class="control icon-button" data-later aria-label="Следующая страница"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
     </div>
 </dialog>
-<dialog class="popup" data-preferences aria-labelledby="preferences-title">
+<dialog class="popup image-preview" data-preview aria-labelledby="preview-title">
+    <div class="popup-head">
+        <h2 class="truncate" id="preview-title" data-preview-title></h2>
+        <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="preview-body">
+        <span class="muted" data-preview-status role="status"></span>
+        <div data-preview-frame></div>
+    </div>
+    <a class="comment-link" data-preview-original target="_blank" rel="noopener noreferrer">Открыть задачу в Jira ↗</a>
+</dialog>
+<dialog class="popup settings-popup" data-preferences aria-labelledby="preferences-title">
     <div class="popup-head"><h2 id="preferences-title">Обновление данных</h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <section class="storage-summary" aria-label="Данные в базе">
-        <h3>В базе сайта</h3>
-        <div><span>Задач</span><strong data-stored-issues>—</strong></div>
-        <div><span>Проектов</span><strong data-stored-projects>—</strong></div>
+        <div class="catalog-head">
+            <h3>В базе сайта</h3>
+            <button type="button" class="control icon-button" data-catalog-back aria-label="Предыдущие справочники">
+                <svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg>
+            </button>
+            <button type="button" class="control icon-button" data-catalog-forward aria-label="Следующие справочники">
+                <svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg>
+            </button>
+        </div>
+        <div class="catalog-strip" data-catalog-strip></div>
     </section>
     <form data-schedule>
         <div class="form-check form-switch mb-3">
@@ -222,10 +257,31 @@
         <button class="control primary w-100" data-save disabled>Сохранить</button>
     </form>
 </dialog>
+<dialog class="popup catalog-popup" data-catalog aria-labelledby="catalog-title">
+    <div class="popup-head">
+        <h2 id="catalog-title" data-catalog-title></h2>
+        <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть">
+            <svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+    </div>
+    <div class="catalog-tools">
+        <label class="visually-hidden" for="catalog-search">Поиск по списку</label>
+        <input type="search" class="form-control" id="catalog-search" name="catalog-search" data-catalog-search
+               placeholder="Поиск по списку…" autocomplete="off" autofocus />
+        <span class="muted" role="status" data-catalog-count></span>
+    </div>
+    <ul class="catalog-list" data-catalog-list tabindex="0" aria-labelledby="catalog-title"></ul>
+    <button type="button" class="control w-100" data-catalog-more hidden>Показать ещё</button>
+</dialog>
 <dialog class="popup insights" data-insights aria-labelledby="insights-title">
     <div class="popup-head"><h2 id="insights-title" data-insights-title></h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p class="muted" data-insights-scope></p>
-    <div data-insights-content></div>
+    <div class="insight-controls" data-insight-controls hidden>
+        <label class="visually-hidden" for="insight-project">Проект</label>
+        <select class="form-select" id="insight-project" name="insight-project" data-insight-project></select>
+        <button type="button" class="control" data-insight-sort></button>
+    </div>
+    <div class="insights-content" data-insights-content></div>
 </dialog>
 </body>
 </html>

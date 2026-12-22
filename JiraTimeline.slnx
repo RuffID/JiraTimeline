@@ -1,4 +1,17 @@
 <Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/Documentation/">
+    <File Path="Documentation/README.md" />
+  </Folder>
+  <Folder Name="/Documentation/Business logic/">
+    <File Path="Documentation/Business logic/README.md" />
+  </Folder>
+  <Folder Name="/Documentation/Technical documentation/">
+    <File Path="Documentation/Technical documentation/README.md" />
+    <File Path="Documentation/Technical documentation/known-issues.md" />
+  </Folder>
   <Folder Name="/libs/">
     <File Path="libs/AGENTS.md" />
     <File Path="libs/JiraTimeline.Dependencies.props" />

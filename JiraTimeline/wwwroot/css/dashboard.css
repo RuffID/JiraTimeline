@@ -15,6 +15,8 @@
 .intro, .guide, .footnote { justify-content: space-between; }
 .intro, .dates, .toolbar, .paging { flex-wrap: wrap; }
 .intro { margin-block: 32px 22px; gap: 16px; }
+.calendar-pickers { display: flex; flex-wrap: wrap; gap: 8px; }
+.dates .segments .period-step { flex: none; padding-inline: 6px; }
 .arrows, .sort { gap: 0; }
 .arrows .control, .sort :is(.control, .form-select) { border-radius: 0; }
 .arrows .control:first-child, .sort .form-select { border-radius: var(--jt-small-radius) 0 0 var(--jt-small-radius); }
@@ -38,9 +40,27 @@
 .stat strong { font-size: clamp(1.28rem, 1.9vw, 2rem); line-height: 1.2; letter-spacing: -.045em; }
 .stat:first-child { background: linear-gradient(112deg, white, #f1efff); border-color: #d7d2fa; }
 .stat:first-child strong { color: var(--jt-brand); }
-.histogram { height: 38px; display: flex; align-items: end; gap: clamp(1px, .22vw, 4px); }
-.histogram span { flex: 1; background: #bcb6fb; border-radius: 4px 4px 1px 1px; }
-.histogram .peak, .histogram span:hover { background: var(--jt-work); }
+.trend { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 15px; }
+.histogram {
+    --bar-area: 34px;
+    display: flex;
+    gap: clamp(1px, .2vw, 3px);
+    font-size: .625rem;
+    font-variant-numeric: tabular-nums;
+}
+.trend-column {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--bar-area) 1.2em;
+    gap: 5px;
+    color: var(--jt-muted);
+}
+.trend-bar { align-self: end; background: #bcb6fb; }
+.trend-date { justify-self: center; white-space: nowrap; font-weight: 500; line-height: 1.2; }
+.trend-column:is(.peak, :hover) .trend-bar { background: var(--jt-work); }
+.trend-column:is(.peak, :hover) .trend-date { color: var(--jt-brand); font-weight: 700; }
 
 /* Панель переносится целыми группами. Поле поиска забирает свободную ширину. */
 .workspace { min-width: 0; }
@@ -86,9 +106,8 @@
     .sync-time { order: 4; width: 100%; margin: 0; font-size: .74rem; }
     .dates { width: 100%; }
     .dates .segments, .toolbar .segments { width: 100%; }
-    .arrows { flex: 1; }
     .trend > span { font-size: .74rem; }
-    .histogram { height: 26px; }
+    .histogram { --bar-area: 26px; }
     .toolbar, .paging { padding: 12px; }
     .toolbar { gap: 8px; }
     .search { order: 2; flex-basis: 100%; }

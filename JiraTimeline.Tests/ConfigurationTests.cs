@@ -92,9 +92,11 @@ public class ConfigurationTests
         // Assert
         Assert.Contains("StatusColor", query);
         Assert.Contains("PriorityColor", query);
+        Assert.Contains("TypeId", query);
         Assert.Contains("Worklogs", query);
         Assert.DoesNotContain("Comment", query);
         Assert.DoesNotContain("AuthorAvatars", query);
+        Assert.DoesNotContain("JiraIcons", query);
     }
 
     /// <summary>Читает только метаданные модели без строки подключения и сетевых вызовов.</summary>
@@ -108,13 +110,20 @@ public class ConfigurationTests
         // Act
         string[] migrations = context.Database.GetMigrations().ToArray();
         string? name = context.Model.FindEntityType(typeof(EntryRow))?.GetTableName();
+        var users = context.Model.FindEntityType(typeof(AvatarRow));
 
         // Assert
         Assert.Contains(migrations, id => id.EndsWith("_InitialTimeline", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_AddProjectCatalog", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_DashboardDetailsAndSchedule", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_IssuePriorityColor", StringComparison.Ordinal));
-        Assert.Equal("AuthorAvatars", context.Model.FindEntityType(typeof(AvatarRow))?.GetTableName());
+        Assert.Contains(migrations, id => id.EndsWith("_IssueTypeId", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_AddJiraIcons", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_StoreJiraUsers", StringComparison.Ordinal));
+        Assert.NotNull(users?.FindProperty(nameof(AvatarRow.DisplayName)));
+        Assert.True(users.FindProperty(nameof(AvatarRow.Url))?.IsNullable);
+        Assert.Equal("JiraIcons", context.Model.FindEntityType(typeof(IconRow))?.GetTableName());
+        Assert.Equal("AuthorAvatars", users.GetTableName());
         Assert.Equal("SyncSchedule", context.Model.FindEntityType(typeof(ScheduleRow))?.GetTableName());
         Assert.Equal("Projects", context.Model.FindEntityType(typeof(ProjectRow))?.GetTableName());
         Assert.Equal("ProjectCatalog", context.Model.FindEntityType(typeof(ProjectCatalogRow))?.GetTableName());

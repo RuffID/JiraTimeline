@@ -30,6 +30,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<DateTimeOffset?>("Checked")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("DisplayName")
+                        .HasColumnType("text");
+
                     b.Property<byte[]>("Image")
                         .HasColumnType("bytea");
 
@@ -41,7 +44,6 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("Url")
-                        .IsRequired()
                         .HasColumnType("text");
 
                     b.HasKey("Id");
@@ -87,6 +89,31 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         {
                             t.HasCheckConstraint("PositiveSeconds", "\"Seconds\" > 0");
                         });
+                });
+
+            modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.IconRow", b =>
+                {
+                    b.Property<string>("Site")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("Image")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset?>("LoadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MediaType")
+                        .HasColumnType("text");
+
+                    b.HasKey("Site", "Kind", "Id");
+
+                    b.ToTable("JiraIcons", (string)null);
                 });
 
             modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.ImportRow", b =>
@@ -158,6 +185,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
 
                     b.Property<string>("Type")
                         .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TypeId")
                         .HasColumnType("text");
 
                     b.HasKey("Key");

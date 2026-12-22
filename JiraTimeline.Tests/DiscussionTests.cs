@@ -29,10 +29,10 @@ public class DiscussionTests
             "body":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Текст"}]}]}}]}
             """);
         using HttpClient http = Client(replies);
-        DiscussionService service = Service(http, new Store());
+        DiscussionService service = Service(http, new DiscussionStoreStub());
 
         // Act
-        var result = await service.ListAsync(Admin, "ABC-1", 3, TestContext.Current.CancellationToken);
+        var result = await service.ListAsync(Admin, "ABC-1", 3, true, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("/rest/api/3/issue/ABC-1/comment?startAt=3&maxResults=20&orderBy=-created", Assert.Single(replies.Paths));
@@ -41,9 +41,76 @@ public class DiscussionTests
         Assert.Equal(3, result.Data.Start);
         IssueComment item = Assert.Single(result.Data.Comments);
         Assert.Equal("Анна", item.Author);
+        Assert.Null(item.AuthorId);
         Assert.Equal("Текст", item.Text);
         Assert.Equal(10, item.Created.Hour);
         Assert.Equal(11, item.Updated?.Hour);
+    }
+
+    /// <summary>Сохраняет автора обсуждения и читает картинку из общего хранилища в следующем запросе.</summary>
+    [Fact]
+    public async Task SortsWholeDiscussionAndResolvesCommentOnlyAvatarWithoutPublishingUrl()
+    {
+        // Arrange
+        using Replies replies = new("""
+            {"startAt":20,"total":21,"comments":[{"id":"72","author":{"displayName":"Анна","accountId":"anna",
+            "avatarUrls":{"48x48":"https://example.atlassian.net/secure/anna.png"}},
+            "created":"2026-03-19T13:40:00Z","body":"Ответ"}]}
+            """);
+        using HttpClient http = Client(replies);
+        DiscussionStoreStub store = new();
+        DiscussionService service = Service(http, store);
+        HttpApiClient api = new(http, NullLogger<HttpApiClient>.Instance);
+        JiraReader source = new(api, Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
+        AvatarStoreStub reader = new(true);
+        DetailsService details = new(source, store, reader, TimeProvider.System);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Act
+        var result = await service.ListAsync(Admin, "ABC-1", 20, false, ct);
+
+        // Assert
+        Assert.Equal("Анна", Assert.Single(store.Authors).DisplayName);
+        Assert.Equal(0, reader.Downloads);
+
+        // Act
+        Avatar? first = await details.AvatarAsync(Admin, "anna", ct);
+        DetailsService next = new(source, store, reader, TimeProvider.System);
+        Avatar? cached = await next.AvatarAsync(Admin, "anna", ct);
+        Avatar? unknown = await details.AvatarAsync(Admin, "unknown", ct);
+
+        // Assert
+        Assert.Equal("/rest/api/3/issue/ABC-1/comment?startAt=20&maxResults=20&orderBy=created", Assert.Single(replies.Paths));
+        Assert.NotNull(result.Data);
+        Assert.Equal("anna", Assert.Single(result.Data.Comments).AuthorId);
+        Assert.DoesNotContain("anna.png", JsonSerializer.Serialize(result.Data));
+        Assert.NotNull(first);
+        Assert.Same(first, cached);
+        Assert.Null(unknown);
+        Assert.Equal(1, reader.Downloads);
+    }
+
+    /// <summary>Повторные комментарии одного автора без аватара дают один профиль с последним именем.</summary>
+    [Fact]
+    public async Task StoresCommentAuthorOnceWithoutAvatar()
+    {
+        // Arrange
+        using Replies replies = new("""
+            {"startAt":0,"total":3,"comments":[
+              {"id":"3","author":{"accountId":"only","displayName":"Иван"},"created":"2026-03-19T13:40:00Z"},
+              {"id":"2","author":{"accountId":"only","displayName":"И."},"created":"2026-03-19T12:40:00Z"},
+              {"id":"1","author":{"displayName":"Гость"},"created":"2026-03-19T11:40:00Z"}]}
+            """);
+        using HttpClient http = Client(replies);
+        DiscussionStoreStub store = new();
+        DiscussionService service = Service(http, store);
+
+        // Act
+        var result = await service.ListAsync(Admin, "ABC-1", 0, true, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.NotNull(result.Data);
+        Assert.Equal(new JiraUser("only", "Иван", null), Assert.Single(store.Authors));
     }
 
     /// <summary>Закрывает доступ гостям и не делает запросов вне текущего отчёта.</summary>
@@ -53,14 +120,14 @@ public class DiscussionTests
         // Arrange
         using Replies replies = new();
         using HttpClient http = Client(replies);
-        DiscussionService service = Service(http, new Store());
+        DiscussionService service = Service(http, new DiscussionStoreStub());
         CancellationToken ct = TestContext.Current.CancellationToken;
         ClaimsPrincipal guest = new();
 
         // Act
-        var denied = await service.ListAsync(guest, "ABC-1", 0, ct);
+        var denied = await service.ListAsync(guest, "ABC-1", 0, true, ct);
         var write = await service.RefreshAsync(guest, "ABC-1", "1", ct);
-        var missing = await service.ListAsync(Admin, "OTHER-1", 0, ct);
+        var missing = await service.ListAsync(Admin, "OTHER-1", 0, true, ct);
         var entry = await service.RefreshAsync(Admin, "ABC-1", "2", ct);
 
         // Assert
@@ -82,7 +149,7 @@ public class DiscussionTests
         // Arrange
         using Replies replies = new(response);
         using HttpClient http = Client(replies);
-        Store store = new() { Concurrent = concurrent };
+        DiscussionStoreStub store = new() { Concurrent = concurrent };
         DiscussionService service = Service(http, store);
 
         // Act
@@ -132,11 +199,185 @@ public class DiscussionTests
     }
 
     /// <summary>Создаёт сценарий с тем же адаптером HTTP, что и при работе сайта.</summary>
-    private static DiscussionService Service(HttpClient http, Store store)
+    private static DiscussionService Service(HttpClient http, DiscussionStoreStub store)
     {
         HttpApiClient api = new(http, NullLogger<HttpApiClient>.Instance);
         JiraReader source = new(api, Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
-        return new DiscussionService(source, new DiscussionReader(api), store, NullLogger<DiscussionService>.Instance);
+        return new DiscussionService(source, new DiscussionReader(api), store, store, NullLogger<DiscussionService>.Instance);
+    }
+
+    [Fact]
+    public void PreservesLinkTargetsAndMediaNamesInWorklogsAndComments()
+    {
+        // Arrange
+        using JsonDocument doc = JsonDocument.Parse("""
+            {"comment":{"type":"doc","content":[
+                {"type":"text","text":"Описание","marks":[{"type":"link","attrs":{"href":"https://example.org/info"}}]},
+                {"type":"media","attrs":{"type":"file","alt":"Снимок экрана.png"}}]},
+             "body":{"type":"text","text":"Текст","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}}
+            """);
+
+        // Act
+        string? note = WorklogText.Read(doc.RootElement);
+        string? body = WorklogText.Read(doc.RootElement, "body");
+
+        // Assert
+        Assert.Equal("[Описание|https://example.org/info]!Снимок экрана.png!", note);
+        Assert.Equal("Текст", body);
+    }
+
+    /// <summary>Проверяет повторное чтение в новом сервисе и разделение одинаковых ID.</summary>
+    [Fact]
+    public async Task LoadsProjectIconByCatalogIdAndKeepsItSeparateFromIssueType()
+    {
+        // Arrange
+        using Replies replies = new();
+        using HttpClient http = Client(replies);
+        using ImageClient files = new();
+        IconStoreStub cache = new();
+        ImageService service = Images(http, files, cache);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Act
+        JiraImage? unknown = await service.ProjectIconAsync(Admin, "OTHER", ct);
+        JiraImage? project = await service.ProjectIconAsync(Admin, "EMPTY", ct);
+        JiraImage? cached = await Images(http, files, cache).ProjectIconAsync(Admin, "EMPTY", ct);
+        JiraImage? guest = await service.ProjectIconAsync(new ClaimsPrincipal(), "EMPTY", ct);
+        JiraImage? type = await service.TypeIconAsync(Admin, "10001", ct);
+
+        // Assert
+        Assert.Null(unknown);
+        Assert.NotNull(project);
+        Assert.Same(project, cached);
+        Assert.Null(guest);
+        Assert.NotNull(type);
+        Assert.NotSame(project, type);
+        Assert.Equal(2, cache.Count);
+        Assert.Equal(["/rest/api/3/universal_avatar/view/type/project/owner/10001?size=small&format=png",
+            "/rest/api/3/universal_avatar/view/type/issuetype/owner/10001?size=small&format=png"], files.Paths);
+        Assert.Empty(replies.Paths);
+    }
+
+    /// <summary>Кэширует только иконку, вложение доступно по задаче текущего отчёта.</summary>
+    [Fact]
+    public async Task LoadsOnlyImagesFromVisibleIssuesAndCachesTypeIcons()
+    {
+        // Arrange
+        using Replies replies = new("""
+            {"fields":{"attachment":[{"id":"82","filename":"image.png","mimeType":"image/png","size":8}]}}
+            """);
+        using HttpClient http = Client(replies);
+        using ImageClient files = new();
+        IconStoreStub cache = new();
+        ImageService service = Images(http, files, cache);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+
+        // Act
+        JiraImage? guest = await service.AttachmentAsync(new ClaimsPrincipal(), "ABC-1", "image.png", ct);
+        JiraImage? other = await service.AttachmentAsync(Admin, "OTHER-1", "image.png", ct);
+        JiraImage? unknown = await service.TypeIconAsync(Admin, "555", ct);
+        JiraImage? icon = await service.TypeIconAsync(Admin, "10001", ct);
+        JiraImage? cached = await service.TypeIconAsync(Admin, "10001", ct);
+        JiraImage? image = await service.AttachmentAsync(Admin, "ABC-1", "image.png", ct);
+
+        // Assert
+        Assert.Null(guest);
+        Assert.Null(other);
+        Assert.Null(unknown);
+        Assert.NotNull(icon);
+        Assert.Same(icon, cached);
+        Assert.Equal(1, cache.Count);
+        Assert.Equal("image/png", image?.MediaType);
+        Assert.Equal("/rest/api/3/issue/ABC-1?fields=attachment", Assert.Single(replies.Paths));
+        Assert.Equal(["/rest/api/3/universal_avatar/view/type/issuetype/owner/10001?size=small&format=png",
+            "/rest/api/3/attachment/content/82?redirect=false"], files.Paths);
+    }
+
+    /// <summary>Повторный показ не продлевает срок хранения иконки.</summary>
+    [Fact]
+    public async Task RefreshesIconAfterFifteenMinutes()
+    {
+        // Arrange
+        using Replies replies = new();
+        using HttpClient http = Client(replies);
+        using ImageClient files = new();
+        IconStoreStub cache = new();
+        ImageService service = Images(http, files, cache);
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        JiraImage? first = await service.TypeIconAsync(Admin, "10001", ct);
+
+        // Act
+        cache.Now = cache.Now.AddMinutes(14);
+        JiraImage? cached = await service.TypeIconAsync(Admin, "10001", ct);
+
+        // Assert
+        Assert.NotNull(first);
+        Assert.Same(first, cached);
+        Assert.Single(files.Paths);
+
+        // Act
+        cache.Now = cache.Now.AddMinutes(1);
+        JiraImage? refreshed = await service.TypeIconAsync(Admin, "10001", ct);
+
+        // Assert
+        Assert.NotNull(refreshed);
+        Assert.NotSame(first, refreshed);
+        Assert.Equal(2, files.Paths.Count);
+    }
+
+    /// <summary>Запрещает получение неоднозначных или неподходящих вложений.</summary>
+    [Theory]
+    [InlineData("image/png", 4, "other.png", 1)]
+    [InlineData("image/png", 4, "image.png", 2)]
+    [InlineData("image/png", 17000000, "image.png", 1)]
+    [InlineData("text/html", 4, "image.png", 1)]
+    public async Task RejectsUnsafeOrAmbiguousAttachments(string mime, int size, string name, int count)
+    {
+        // Arrange
+        var attachment = new { id = "23", filename = name, mimeType = mime, size };
+        var fields = new { attachment = Enumerable.Repeat(attachment, count) };
+        using Replies replies = new(JsonSerializer.Serialize(new { fields }));
+        using HttpClient http = Client(replies);
+        using ImageClient files = new();
+        IconStoreStub cache = new();
+
+        // Act
+        JiraImage? image = await Images(http, files, cache)
+            .AttachmentAsync(Admin, "ABC-1", "image.png", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(image);
+        Assert.Single(replies.Paths);
+        Assert.Empty(files.Paths);
+    }
+
+    /// <summary>Не записывает в кэш HTML с поддельным типом содержимого.</summary>
+    [Fact]
+    public async Task RejectsHtmlWithImageContentType()
+    {
+        // Arrange
+        using Replies replies = new();
+        using HttpClient http = Client(replies);
+        using ImageClient files = new() { Bytes = "<html>"u8.ToArray() };
+        IconStoreStub cache = new();
+
+        // Act
+        JiraImage? image = await Images(http, files, cache).TypeIconAsync(Admin, "10001", TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.Null(image);
+        Assert.Equal(0, cache.Count);
+        Assert.Single(files.Paths);
+    }
+
+    /// <summary>Создаёт новый сервис с общим для запросов хранилищем и управляемым временем.</summary>
+    private static ImageService Images(HttpClient http, ImageClient files, IconStoreStub cache)
+    {
+        HttpApiClient api = new(http, NullLogger<HttpApiClient>.Instance);
+        JiraReader source = new(api, Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
+        ImageReader reader = new(api, files);
+
+        return new ImageService(source, reader, new DiscussionStoreStub(), cache, cache, NullLogger<ImageService>.Instance);
     }
 
     /// <summary>Ответы в порядке обращения, без сетевого соединения.</summary>
@@ -154,52 +395,6 @@ public class DiscussionTests
                 RequestMessage = request
             };
             return Task.FromResult(response);
-        }
-    }
-
-    /// <summary>Одна запись в памяти с возможностью подменить её между чтением и записью.</summary>
-    private class Store : IDetailStore
-    {
-        public string Text { get; private set; } = "Старый";
-        public bool Concurrent { get; init; }
-
-        /// <inheritdoc />
-        public Task<bool> HasIssueAsync(string site, string key, CancellationToken ct)
-        {
-            return Task.FromResult(key == "ABC-1");
-        }
-
-        /// <inheritdoc />
-        public Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
-        {
-            return Task.FromResult(id == "1" ? Text : null);
-        }
-
-        /// <inheritdoc />
-        public Task<bool> UpdateCommentAsync(string site, string key, string id, string previous, string text, CancellationToken ct)
-        {
-            if (Concurrent)
-            {
-                Text = "Из импорта";
-            }
-            if (Text != previous)
-            {
-                return Task.FromResult(false);
-            }
-            Text = text;
-            return Task.FromResult(true);
-        }
-
-        /// <inheritdoc />
-        public Task<AvatarSource?> FindAsync(string site, string id, CancellationToken ct)
-        {
-            throw new NotSupportedException();
-        }
-
-        /// <inheritdoc />
-        public Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct)
-        {
-            throw new NotSupportedException();
         }
     }
 }

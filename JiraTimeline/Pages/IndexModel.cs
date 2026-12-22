@@ -10,7 +10,7 @@ namespace JiraTimeline.Pages;
 /// <summary>Защищённый отчёт и команды администратора.</summary>
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery csrf,
-    ScheduleService schedule, DetailsService details, DiscussionService discussion) : PageModel
+    ScheduleService schedule, DetailsService details, DiscussionService discussion, ImageService images) : PageModel
 {
     /// <summary>Гостя направляет на отдельную страницу входа.</summary>
     public IActionResult OnGet()
@@ -43,9 +43,39 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Отдаёт одну страницу комментариев задачи без предварительной загрузки.</summary>
-    public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct)
+    public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct, bool descending = true)
     {
-        return (await discussion.ListAsync(User, key, start, ct)).ToJson();
+        return (await discussion.ListAsync(User, key, start, descending, ct)).ToJson();
+    }
+
+    /// <summary>Отдаёт иконку типа из Jira.</summary>
+    public async Task<IActionResult> OnGetTypeIconAsync(string id, CancellationToken ct)
+    {
+        return ImageResult(await images.TypeIconAsync(User, id, ct));
+    }
+
+    /// <summary>Возвращает иконку проекта из справочника текущего сайта.</summary>
+    public async Task<IActionResult> OnGetProjectIconAsync(string key, CancellationToken ct)
+    {
+        return ImageResult(await images.ProjectIconAsync(User, key, ct));
+    }
+
+    /// <summary>Отдаёт изображение только из вложений выбранной задачи.</summary>
+    public async Task<IActionResult> OnGetAttachmentAsync(string key, string name, CancellationToken ct)
+    {
+        return ImageResult(await images.AttachmentAsync(User, key, name, ct));
+    }
+
+    private IActionResult ImageResult(JiraImage? image)
+    {
+        if (image is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        return File(image.Bytes, image.MediaType);
     }
 
     /// <summary>Отдаёт растровый аватар из закрытого кэша.</summary>

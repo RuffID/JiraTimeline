@@ -4,20 +4,46 @@ using JiraTimeline.Application.Models;
 namespace JiraTimeline.Application;
 
 /// <summary>Ограничивает точечные запросы Jira задачами и списаниями текущего отчёта.</summary>
-public class DiscussionService(IJiraSource jira, IDiscussionSource source, IDetailStore store, ILogger<DiscussionService> logger)
+public class DiscussionService(
+    IJiraSource jira,
+    IDiscussionSource source,
+    IDetailStore store,
+    IUserStore users,
+    ILogger<DiscussionService> logger)
 {
     /// <summary>Запрашивает страницу только при открытии обсуждения или переключении страницы.</summary>
-    public async Task<ServiceResult<CommentPage>> ListAsync(ClaimsPrincipal user, string key, int start, CancellationToken ct)
+    public async Task<ServiceResult<CommentPage>> ListAsync(
+        ClaimsPrincipal user, string key, int start, bool descending, CancellationToken ct)
     {
         if (!Dashboard.IsAdmin(user))
         {
             return ServiceResult<CommentPage>.Fail(ServiceError.Unauthorized);
         }
+
         if (start < 0 || !await store.HasIssueAsync(jira.Site, key, ct))
         {
             return ServiceResult<CommentPage>.Fail(ServiceError.MissingIssue);
         }
-        return await ReadAsync(token => source.CommentsAsync(key, start, token), ct);
+
+        ServiceResult<CommentPage> result = await ReadAsync(token => source.CommentsAsync(key, start, descending, token), ct);
+        if (result.Data is null)
+        {
+            return result;
+        }
+
+        List<JiraUser> authors = result.Data.Comments
+            .Where(comment => !string.IsNullOrWhiteSpace(comment.AuthorId))
+            .GroupBy(comment => comment.AuthorId!)
+            .Select(group => group.MaxBy(comment => comment.Created)!)
+            .Select(comment => new JiraUser(comment.AuthorId!, comment.Author, comment.AvatarUrl))
+            .ToList();
+
+        if (authors.Count > 0)
+        {
+            await users.SaveAuthorsAsync(jira.Site, authors, ct);
+        }
+
+        return result;
     }
 
     /// <summary>Обновляет только текст, оставляя суммы, фильтры и даты снимка неизменными.</summary>

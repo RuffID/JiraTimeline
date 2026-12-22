@@ -21,6 +21,24 @@ body:has(dialog[open]) { overflow: hidden; }
 .note-popup h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 400; }
 .note-amount { font-size: .92rem; color: var(--jt-hover); background: var(--jt-tint); padding: 5px 10px; border-radius: 9px; }
 .note-state { display: block; min-height: 1.5em; margin-top: 12px; }
+.comment-link { color: var(--jt-brand); text-decoration: underline; text-underline-offset: .18em; overflow-wrap: anywhere; }
+.comment-link:hover { color: var(--jt-hover); text-decoration-thickness: 2px; }
+.attachment-link { max-width: 100%; text-align: left; cursor: zoom-in; font-weight: 550; }
+.image-preview { width: fit-content; min-width: min(390px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+.image-preview .popup-head { max-width: 85vw; }
+.image-preview .comment-link { font-size: .84rem; }
+.preview-body {
+    display: grid;
+    place-items: center;
+    min-height: min(190px, 42dvh);
+    background: var(--jt-soft);
+    margin-bottom: 12px;
+    border-radius: 12px;
+    overflow: hidden;
+}
+.preview-body .muted:not(:empty) { padding: 18px; }
+.preview-body .muted:empty { display: none; }
+.preview-body img { max-width: min(calc(100vw - 84px), 1500px); max-height: 65dvh; object-fit: contain; }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; border-radius: 12px; background: var(--jt-soft); }
 .popup .notice { border-radius: var(--jt-small-radius); }
 .popup .form-check-input:checked { background-color: var(--jt-brand); border-color: var(--jt-brand); }
@@ -75,6 +93,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .meta > :nth-child(n+3) { border-top: 1px solid var(--jt-line); }
 .meta dt { color: var(--jt-muted); font-weight: 400; background: #f7f9fd; border-right: 1px solid var(--jt-line); }
 .meta dd { justify-content: end; margin: 0; font-weight: 600; text-align: right; }
+.person-label { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.person-label .face { width: 24px; font-size: .64rem; }
 .entry-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 16px; }
 .entry-head .segments button { min-height: 28px; min-width: 82px; padding-inline: 8px; font-size: .8rem; }
 .detail-sum, .entries li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -170,11 +190,15 @@ body:has(dialog[open]) { overflow: hidden; }
     color: #43516a;
     background: #e9edf4;
 }
-.tone-green { color: #086345; background: #dcf7ed; }
-.tone-yellow { color: #805100; background: #fff1c6; }
-.tone-blue { color: #1552a2; background: #deedff; }
-.tone-blue-gray { color: #315474; background: #e1ebf7; }
-.tone-red { color: #92273b; background: #ffeaed; }
+.tone-green { --tone-ink: #086345; --tone-bg: #dcf7ed; }
+.tone-yellow { --tone-ink: #805100; --tone-bg: #fff1c6; }
+.tone-blue { --tone-ink: #1552a2; --tone-bg: #deedff; }
+.tone-blue-gray { --tone-ink: #315474; --tone-bg: #e1ebf7; }
+.tone-red { --tone-ink: #92273b; --tone-bg: #ffeaed; }
+:is(.status-tag, .choice, .choice-list button):is(.tone-green, .tone-yellow, .tone-blue, .tone-blue-gray, .tone-red) {
+    color: var(--tone-ink);
+    background-color: var(--tone-bg);
+}
 
 /* Оттенок из Jira используется только для метки. Текст сохраняет контраст и на светлой палитре. */
 .priority-tag { display: inline-flex; align-items: center; gap: 8px; }
@@ -195,7 +219,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .discussion-table { border-spacing: 0; border-collapse: separate; width: 100%; min-width: 570px; table-layout: fixed; }
 .discussion-table :is(th, td) { padding: 12px; vertical-align: top; overflow-wrap: anywhere; }
 .discussion-table :is(th, td) + * { border-left: 1px solid var(--jt-line); }
-.discussion-table th { position: sticky; top: 0; background: var(--jt-soft); font-weight: 600; }
+.discussion-table th { position: sticky; top: 0; z-index: 1; background: var(--jt-soft); font-weight: 600; }
+.comment-sort { color: var(--jt-brand); white-space: nowrap; font-weight: 600; }
+.comment-sort:hover { text-decoration: underline; text-underline-offset: 3px; }
 .discussion-table th:first-child { width: 21%; }
 .discussion-table th:nth-child(2) { width: 24%; }
 .discussion-table td { border-top: 1px solid var(--jt-line); }

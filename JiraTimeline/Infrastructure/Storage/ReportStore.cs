@@ -18,8 +18,13 @@ public class ReportStore(
     IContextCreateItemRepository<ProjectCatalogRow, TimelineContext> catalogWriter,
     IContextQueryRepository<AvatarRow, TimelineContext> avatars,
     IContextCreateItemRepository<AvatarRow, TimelineContext> avatarWriter,
-    IUnitOfWorkContext<TimelineContext> unit) : IReportStore
+    IContextQueryRepository<IconRow, TimelineContext> icons,
+    IContextCreateItemRepository<IconRow, TimelineContext> iconWriter,
+    IUnitOfWorkContext<TimelineContext> unit) : IReportStore, IUserStore
 {
+    // В одном процессе импорт и параллельные открытия обсуждений могут впервые увидеть один accountId.
+    private static readonly SemaphoreSlim UserWrites = new(1, 1);
+
     /// <summary>Отбирает в SQL только поля основного отчёта, без приватного текста и изображений.</summary>
     public static Expression<Func<ImportRow, Report>> Summary => row => new Report(
         row.Site, row.Updated,
@@ -27,7 +32,8 @@ public class ReportStore(
             issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
             issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
             issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
-                entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor)).ToList(), null);
+                entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor,
+            issue.TypeId, null)).ToList(), null);
 
     /// <inheritdoc />
     public async Task<Report> LoadAsync(string site, CancellationToken ct)
@@ -64,7 +70,41 @@ public class ReportStore(
     }
 
     /// <inheritdoc />
-    public async Task ReplaceAsync(Report report, CancellationToken ct)
+    public Task ReplaceAsync(Report report, IReadOnlyCollection<JiraUser> users, CancellationToken ct)
+    {
+        return SaveAsync(report.Site, users, report, ct);
+    }
+
+    /// <inheritdoc />
+    public Task SaveAuthorsAsync(string site, IReadOnlyCollection<JiraUser> authors, CancellationToken ct)
+    {
+        return SaveAsync(site, authors, null, ct);
+    }
+
+    /// <summary>Сериализует запись справочника до фиксации общей транзакции с отчётом.</summary>
+    private async Task SaveAsync(string site, IReadOnlyCollection<JiraUser> users, Report? report, CancellationToken ct)
+    {
+        await UserWrites.WaitAsync(ct);
+        try
+        {
+            await using IDbContextTransaction transaction = await unit.Database.BeginTransactionAsync(ct);
+            await StageUsersAsync(site, users, report is not null, ct);
+            if (report is not null)
+            {
+                await StageReportAsync(report, ct);
+            }
+
+            await unit.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        finally
+        {
+            UserWrites.Release();
+        }
+    }
+
+    /// <summary>Заменяет отчёт только при полной синхронизации, в одной транзакции с пользователями.</summary>
+    private async Task StageReportAsync(Report report, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(report.Projects);
         ImportRow snapshot = new()
@@ -74,14 +114,10 @@ public class ReportStore(
             Issues = report.Issues.Select(ToRow).ToList()
         };
 
-        await using IDbContextTransaction transaction = await unit.Database.BeginTransactionAsync(ct);
-
         await StageCatalogAsync(report.Site, report.Projects, ct);
-        await StageAuthorsAsync(report, ct);
+        await StageIconsAsync(report.Site, IconKind.IssueType, report.Issues.Select(issue => issue.TypeId), ct);
         await imports.Query().ExecuteDeleteAsync(ct);
         writer.Create(snapshot);
-        await unit.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     /// <summary>Заменяет весь каталог в транзакции вызывающего сценария, включая удалённые проекты.</summary>
@@ -100,41 +136,91 @@ public class ReportStore(
 
         await catalogs.Query().ExecuteDeleteAsync(ct);
         catalogWriter.Create(catalog);
+        await StageIconsAsync(site, IconKind.Project, projects.Select(project => project.Id), ct);
     }
 
-    /// <summary>Сохраняет кэш неизменённых аватаров между полными заменами отчёта.</summary>
-    private async Task StageAuthorsAsync(Report report, CancellationToken ct)
+    /// <summary>Сверяет только ключи одного вида иконок, не загружая картинки при импорте.</summary>
+    private async Task StageIconsAsync(string site, IconKind kind, IEnumerable<string?> ids, CancellationToken ct)
     {
-        Dictionary<string, string> urls = report.Issues.SelectMany(issue => issue.Entries)
-            .Where(item => !string.IsNullOrWhiteSpace(item.AvatarUrl))
-            .GroupBy(item => item.AuthorId)
-            .ToDictionary(group => group.Key, group => group.MaxBy(item => item.Started)!.AvatarUrl!);
-        var existing = await avatars.Query(asNoTracking: true)
-            .Select(row => new { row.Site, row.Id, row.Url }).ToListAsync(ct);
-        List<string> removed = [];
-        foreach (var item in existing)
+        string[] current = ids.OfType<string>().Where(id => id.Length > 0).Distinct().ToArray();
+        IQueryable<IconRow> rows = icons.Query().Where(row => row.Kind == kind);
+
+        await rows.Where(row => row.Site != site || !current.Contains(row.Id)).ExecuteDeleteAsync(ct);
+
+        List<string> retained = await rows.Select(row => row.Id).ToListAsync(ct);
+        iconWriter.CreateRange(current.Except(retained).Select(id => new IconRow
         {
-            if (item.Site == report.Site && urls.GetValueOrDefault(item.Id) == item.Url)
+            Site = site,
+            Kind = kind,
+            Id = id
+        }).ToList());
+    }
+
+    /// <summary>Обновляет профили без чтения картинок и сохраняет авторов вне текущего отчёта.</summary>
+    private async Task StageUsersAsync(
+        string site, IReadOnlyCollection<JiraUser> users, bool fullImport, CancellationToken ct)
+    {
+        IQueryable<AvatarRow> rows = avatars.Query(asNoTracking: true).Where(row => row.Site == site);
+        if (fullImport)
+        {
+            await avatars.Query().Where(row => row.Site != site).ExecuteDeleteAsync(ct);
+        }
+        else
+        {
+            string[] ids = users.Select(user => user.AccountId).ToArray();
+            rows = rows.Where(row => ids.Contains(row.Id));
+        }
+
+        var existing = await rows.Select(row => new { row.Id, row.DisplayName, row.Url })
+            .ToDictionaryAsync(row => row.Id, ct);
+        List<AvatarRow> added = [];
+        foreach (JiraUser user in users)
+        {
+            if (!existing.TryGetValue(user.AccountId, out var saved))
             {
-                urls.Remove(item.Id);
+                added.Add(new AvatarRow
+                {
+                    Id = user.AccountId,
+                    Site = site,
+                    DisplayName = user.DisplayName,
+                    Url = user.AvatarUrl
+                });
+                continue;
+            }
+
+            string? url = user.AvatarUrl;
+            if (!fullImport && string.IsNullOrWhiteSpace(url))
+            {
+                url = saved.Url;
+            }
+
+            if (saved.DisplayName == user.DisplayName && saved.Url == url)
+            {
+                continue;
+            }
+
+            IQueryable<AvatarRow> profile = avatars.Query()
+                .Where(row => row.Site == site && row.Id == user.AccountId);
+
+            if (saved.Url != url)
+            {
+                await profile.ExecuteUpdateAsync(setters => setters
+                    .SetProperty(row => row.DisplayName, user.DisplayName)
+                    .SetProperty(row => row.Url, url)
+                    .SetProperty(row => row.Image, (byte[]?)null)
+                    .SetProperty(row => row.MediaType, (string?)null)
+                    .SetProperty(row => row.Checked, (DateTimeOffset?)null), ct);
             }
             else
             {
-                removed.Add(item.Id);
+                await profile.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.DisplayName, user.DisplayName), ct);
             }
         }
 
-        if (removed.Count > 0)
+        if (added.Count > 0)
         {
-            await avatars.Query().Where(row => removed.Contains(row.Id)).ExecuteDeleteAsync(ct);
+            avatarWriter.CreateRange(added);
         }
-
-        avatarWriter.CreateRange(urls.Select(pair => new AvatarRow
-        {
-            Id = pair.Key,
-            Site = report.Site,
-            Url = pair.Value
-        }).ToList());
     }
 
     /// <summary>Формирует граф для вставки после проверки всего ответа Jira.</summary>
@@ -146,6 +232,7 @@ public class ReportStore(
             Summary = issue.Summary,
             Project = issue.Project,
             Type = issue.Type,
+            TypeId = issue.TypeId,
             Status = issue.Status,
             Priority = issue.Priority,
             PriorityColor = issue.PriorityColor,

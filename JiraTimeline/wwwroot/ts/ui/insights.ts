@@ -1,20 +1,10 @@
 import type { JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
-import { authors, groupProjects, type Author } from "../state/groups.js";
+import { authors, groupProjects, insightRows } from "../state/groups.js";
 import type { Row } from "../state/report.js";
 import { badge } from "./views.js";
-
-function avatar(person: Author) {
-    const face = node("span", "face", person.name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase());
-    face.setAttribute("aria-hidden", "true");
-    const image = node("img");
-    image.alt = "";
-    image.loading = "lazy";
-    image.onerror = () => image.remove();
-    image.src = "?" + new URLSearchParams({ handler: "Avatar", id: person.id });
-    face.append(image);
-    return face;
-}
+import { addProjectIcon, addTypeIcon, avatar } from "./identity.js";
+import { refreshChoices } from "./choices.js";
 
 function line(title: string, detail: string, value: string, share?: number) {
     const button = node("button", "breakdown");
@@ -48,7 +38,7 @@ function ranking(rows: Row[], select: (id: string) => void) {
                 field === "spent" ? time : String(person.issues), person[field] / Math.max(1, sorted[0][field]));
             const position = node("span", "rank", String(rank));
             if (rank <= 3) position.classList.add("rank-" + rank);
-            button.prepend(position, avatar(person));
+            button.prepend(position, avatar(person.id, person.name));
             button.title = "Отобрать списания автора";
             button.onclick = () => select(person.id);
             return button;
@@ -69,28 +59,63 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
     const list = node("div", "breakdown-list");
     content.replaceChildren(list);
     el("insights-scope").textContent = scope;
+    el("insight-controls").hidden = kind === "people";
     if (kind === "people") {
         title.textContent = "Рейтинг авторов";
         if (rows.some(row => row.logs.length)) {
             content.replaceChildren(...ranking(rows, id => { dialog.close(); narrow("author", id); }));
         }
-    } else if (kind === "hours") {
-        const groups = groupProjects(rows, projects, "spent", true);
-        const total = groups.reduce((sum, group) => sum + group.spent, 0);
-        title.textContent = "Списано · " + hours(total);
-        for (const group of groups) {
-            const item = line(group.name, group.key + " · задач " + group.issues, hours(group.spent), group.spent / Math.max(1, total));
-            item.onclick = () => { dialog.close(); narrow("project", group.key); };
-            list.append(item);
-        }
     } else {
-        title.textContent = "Задачи · " + rows.length;
-        for (const row of rows) {
-            const item = line(row.issue.summary, row.issue.key, hours(row.spent));
-            item.append(badge(row.issue));
-            item.onclick = () => { dialog.close(); open(row); };
-            list.append(item);
+        const project = el<HTMLSelectElement>("insight-project");
+        project.replaceChildren(new Option("Все проекты", ""));
+        for (const group of groupProjects(rows, projects, "key", false)) {
+            project.append(new Option(group.key === group.name ? group.key : group.key + " · " + group.name, group.key));
         }
+        const sort = el<HTMLButtonElement>("insight-sort");
+        let descending = true;
+        function draw() {
+            refreshChoices();
+            sort.textContent = "Списано " + (descending ? "↓" : "↑");
+            sort.title = descending ? "Сортировать по возрастанию" : "Сортировать по убыванию";
+            sort.setAttribute("aria-label", sort.title + " списанного времени");
+            list.replaceChildren();
+            list.scrollTop = 0;
+            const selected = insightRows(rows, project.value, descending);
+            if (kind === "hours") {
+                const groups = groupProjects(selected, projects, "spent", descending);
+                const total = groups.reduce((sum, group) => sum + group.spent, 0);
+                title.textContent = "Списано · " + hours(total);
+                for (const group of groups) {
+                    const item = line(group.name, group.key + " · задач " + group.issues, hours(group.spent), group.spent / Math.max(1, total));
+                    addProjectIcon(item, group.key, group.name);
+                    item.dataset.projectKey = group.key;
+                    list.append(item);
+                }
+            } else {
+                title.textContent = "Задачи · " + selected.length;
+                for (const row of selected) {
+                    const item = line(row.issue.summary, row.issue.key, hours(row.spent));
+                    addTypeIcon(item, row.issue.typeId, row.issue.type);
+                    item.append(badge(row.issue));
+                    item.dataset.taskKey = row.issue.key;
+                    list.append(item);
+                }
+            }
+        }
+        list.onclick = event => {
+            if (!(event.target instanceof Element)) return;
+            const item = event.target.closest<HTMLElement>("[data-project-key], [data-task-key]");
+            if (!item) return;
+            dialog.close();
+            if (item.dataset.projectKey) narrow("project", item.dataset.projectKey);
+            else {
+                const row = rows.find(row => row.issue.key === item.dataset.taskKey);
+                if (row) open(row);
+            }
+        };
+        project.onchange = draw;
+        sort.onclick = () => { descending = !descending; draw(); };
+        draw();
     }
     if (!list.childElementCount && content.contains(list)) list.append(node("p", "muted", "Нет данных для выбранных условий."));
     dialog.showModal();

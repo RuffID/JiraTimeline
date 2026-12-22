@@ -11,6 +11,6 @@ public interface IReportStore
     /// <summary>Заполняет справочник при первом входе, сохраняя прежний отчёт.</summary>
     Task SaveProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct);
 
-    /// <summary>Публикует справочник и полный снимок одной транзакцией.</summary>
-    Task ReplaceAsync(Report report, CancellationToken ct);
+    /// <summary>Публикует проекты, пользователей и полный снимок одной транзакцией.</summary>
+    Task ReplaceAsync(Report report, IReadOnlyCollection<JiraUser> users, CancellationToken ct);
 }

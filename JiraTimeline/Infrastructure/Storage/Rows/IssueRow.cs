@@ -7,6 +7,7 @@ public class IssueRow
     public required string Summary { get; init; }
     public required string Project { get; init; }
     public required string Type { get; init; }
+    public string? TypeId { get; init; }
     public required string Status { get; init; }
     public string? StatusColor { get; init; }
     public required string Priority { get; init; }

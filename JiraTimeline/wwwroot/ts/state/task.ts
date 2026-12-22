@@ -2,11 +2,21 @@ import type { Entry } from "../api/models.js";
 
 const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const dayFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+const shortDayFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
 const plurals = new Intl.PluralRules("ru");
 
-export function taskDate(iso: string) {
+export function taskDate(iso: string, month: "long" | "short" = "long") {
     const date = new Date(iso);
-    return timeFormat.format(date) + " " + dayFormat.format(date).replace(/\s/g, " ");
+    const format = month === "short" ? shortDayFormat : dayFormat;
+    return timeFormat.format(date) + ", " + format.format(date).replace(/\s/g, " ");
+}
+
+export function tableDuration(milliseconds: number) {
+    const minutes = Math.floor(milliseconds / 60000);
+    if (milliseconds > 0 && !minutes) return "< 1 мин";
+    if (minutes < 60) return minutes + " мин";
+    const rest = minutes % 60;
+    return Math.floor(minutes / 60) + " ч" + (rest ? " " + rest + " мин" : "");
 }
 
 function quantity(value: number, one: string, few: string, many: string) {

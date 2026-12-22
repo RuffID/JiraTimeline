@@ -62,6 +62,40 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<JiraUser>> ReadUsersAsync(CancellationToken ct)
+    {
+        List<JiraUser> users = [];
+        HashSet<string> ids = [];
+
+        // Jira возвращает массив без total. Даже короткая страница может быть не последней.
+        while (true)
+        {
+            string path = $"users/search?startAt={users.Count}&maxResults=100";
+            JsonElement page = await GetAsync(path, ct);
+            if (page.GetArrayLength() == 0)
+            {
+                if (users.Count == 0)
+                {
+                    throw new InvalidDataException("Jira вернула пустой справочник пользователей.");
+                }
+
+                return users;
+            }
+
+            foreach (JsonElement row in page.EnumerateArray())
+            {
+                string id = Required(row, "accountId");
+                if (!ids.Add(id))
+                {
+                    throw new InvalidDataException("Повтор пользователя в справочнике Jira.");
+                }
+
+                users.Add(new JiraUser(id, Required(row, "displayName"), AvatarUrl(row)));
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<Issue> ReadAsync([EnumeratorCancellation] CancellationToken ct)
     {
         const string JQL = "statusCategory = Done AND created <= now() ORDER BY created ASC, key ASC";
@@ -149,14 +183,8 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
                 }
 
                 JsonElement author = log.GetProperty("author");
-                string? avatar = null;
-                if (author.TryGetProperty("avatarUrls", out JsonElement urls) && urls.ValueKind == JsonValueKind.Object)
-                {
-                    avatar = Optional(urls, "48x48");
-                }
-
                 entries.Add(new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
-                    Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log), avatar));
+                    Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log), AvatarUrl(author)));
             }
 
             if (entries.Count == total)
@@ -183,11 +211,13 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
         }
 
         string assignee = "Без исполнителя";
+        string? avatar = null;
         string account = "";
         if (fields.TryGetProperty("assignee", out JsonElement user) && user.ValueKind == JsonValueKind.Object)
         {
             account = Required(user, "accountId");
             assignee = Required(user, "displayName");
+            avatar = AvatarUrl(user);
         }
 
         string priority = "Без приоритета";
@@ -203,9 +233,22 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
             color = Optional(category, "colorName");
         }
 
+        JsonElement type = fields.GetProperty("issuetype");
         return new Issue(key, Required(fields, "summary"), Required(fields.GetProperty("project"), "key"),
-            Required(fields.GetProperty("issuetype"), "name"), Required(status, "name"),
-            priority, account, assignee, created, resolved, resolution is null, entries, color, priorityColor);
+            Required(type, "name"), Required(status, "name"),
+            priority, account, assignee, created, resolved, resolution is null, entries, color, priorityColor,
+            Optional(type, "id"), avatar);
+    }
+
+    /// <summary>Единый размер аватара во всех источниках данных пользователя.</summary>
+    internal static string? AvatarUrl(JsonElement user)
+    {
+        if (user.TryGetProperty("avatarUrls", out JsonElement urls) && urls.ValueKind == JsonValueKind.Object)
+        {
+            return Optional(urls, "48x48");
+        }
+
+        return null;
     }
 
     /// <summary>Передаёт запрос библиотеке с настроенной авторизацией.</summary>

@@ -2,8 +2,10 @@ import type { CommentPage } from "../api/models.js";
 import { el, node } from "../shared/dom.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { taskDate } from "../state/task.js";
+import { commentText } from "../ui/comment.js";
+import { personLabel } from "../ui/identity.js";
 
-function renderPage(page: CommentPage) {
+function renderPage(page: CommentPage, key: string) {
     const body = el("comments");
     body.replaceChildren(...page.comments.map(item => {
         const row = node("tr");
@@ -11,7 +13,11 @@ function renderPage(page: CommentPage) {
         if (item.updated && Date.parse(item.updated) !== Date.parse(item.created)) {
             date.append(node("small", "muted d-block", "Изменён " + taskDate(item.updated)));
         }
-        row.append(node("td", "", item.author), date, node("td", "", item.text || "Без текста"));
+        const comment = node("td");
+        commentText(comment, key, item.text || "Без текста");
+        const author = node("td");
+        author.append(personLabel(item.authorId, item.author));
+        row.append(author, date, comment);
         return row;
     }));
     el("discussion-scroll").scrollTop = 0;
@@ -41,7 +47,7 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
         try {
             const cached = await sendJsonRequest<string>("Comment", undefined, undefined, { key, id });
             if (active()) {
-                content.textContent = cached || "В сохранённой записи нет комментария.";
+                commentText(content, key, cached || "В сохранённой записи нет комментария.");
                 status.textContent = "Проверяем в Jira…";
             }
         } catch (reason) {
@@ -55,7 +61,7 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
         try {
             const current = await sendJsonRequest<string>("RefreshComment", token(), form);
             if (!active()) return;
-            content.textContent = current || "У этого списания нет комментария.";
+            commentText(content, key, current || "У этого списания нет комментария.");
             status.textContent = "Проверено в Jira";
         } catch (reason) {
             if (reason instanceof RequestError && reason.status === 401) return unauthorized();
@@ -64,15 +70,53 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
     };
 }
 
+function bindPreview() {
+    const dialog = el<HTMLDialogElement>("preview");
+    const frame = el("preview-frame");
+    const status = el("preview-status");
+    const original = el<HTMLAnchorElement>("preview-original");
+    function show(event: MouseEvent) {
+        if (!(event.target instanceof Element)) return;
+        const button = event.target.closest<HTMLElement>("[data-attachment]");
+        const name = button?.dataset.attachment;
+        const key = button?.dataset.issue;
+        if (!name || !key) return;
+        const image = node("img");
+        image.alt = name;
+        image.hidden = true;
+        frame.replaceChildren(image);
+        el("preview-title").textContent = name;
+        original.href = el<HTMLAnchorElement>("external").href;
+        status.textContent = "Загрузка изображения…";
+        dialog.showModal();
+        image.onload = () => {
+            if (!dialog.open || !frame.contains(image)) return;
+            status.textContent = "";
+            image.hidden = false;
+        };
+        image.onerror = () => {
+            if (!dialog.open || !frame.contains(image)) return;
+            status.textContent = "Не удалось открыть файл. Проверьте вложения задачи в Jira.";
+        };
+        image.src = "?" + new URLSearchParams({ handler: "Attachment", key, name });
+    }
+    dialog.onclose = () => { if (!dialog.open) frame.replaceChildren(); };
+    el("comments").addEventListener("click", show);
+    el("note-text").addEventListener("click", show);
+}
+
 /** Загружаем только открытую страницу. История смещений учитывает ограничение размера ответа самой Jira. */
 export function bindDiscussion(token: () => string, unauthorized: () => void) {
     bindWorklog(token, unauthorized);
+    bindPreview();
     const dialog = el<HTMLDialogElement>("discussion");
     const previous = el<HTMLButtonElement>("earlier");
     const next = el<HTMLButtonElement>("later");
     const retry = el("retry");
     const status = el("discussion-status");
     const history: number[] = [];
+    const sort = el<HTMLButtonElement>("comment-sort");
+    let descending = true;
     let request = 0;
     let key = "";
 
@@ -82,10 +126,11 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
         retry.hidden = true;
         status.textContent = "Загрузка из Jira…";
         try {
-            const page = await sendJsonRequest<CommentPage>("Comments", undefined, undefined, { key, start: String(start) });
+            const page = await sendJsonRequest<CommentPage>("Comments", undefined, undefined,
+                { key, start: String(start), descending: String(descending) });
             if (sequence !== request || !dialog.open) return;
             history[index] = start;
-            renderPage(page);
+            renderPage(page, key);
             const end = start + page.comments.length;
             status.textContent = page.comments.length ? (start + 1) + "–" + end + " из " + page.total
                 : index ? "Список изменился. Вернитесь назад." : "Комментариев пока нет";
@@ -104,14 +149,26 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
         }
     }
 
+    function firstPage() {
+        history.length = 0;
+        el("comments").replaceChildren();
+        el("comment-order").setAttribute("aria-sort", descending ? "descending" : "ascending");
+        sort.textContent = descending ? "Дата ↓" : "Дата ↑";
+        sort.title = descending ? "Сначала старые" : "Сначала новые";
+        void show(0, 0);
+    }
+
+    sort.onclick = () => {
+        descending = !descending;
+        firstPage();
+    };
     el("discuss").onclick = () => {
         const selected = el("discuss").dataset.issue;
         if (!selected) return;
         key = selected;
-        history.length = 0;
+        descending = true;
         el("discussion-key").textContent = key;
-        el("comments").replaceChildren();
         dialog.showModal();
-        void show(0, 0);
+        firstPage();
     };
 }

@@ -44,10 +44,28 @@ public static class WorklogText
             text.Append("• ");
         }
 
-        text.Append(Value(node, "text"));
+        string? label = Value(node, "text");
+        string? link = Link(node);
+        if (link is not null && label != link && !string.IsNullOrEmpty(label))
+        {
+            text.Append('[').Append(label).Append('|').Append(link).Append(']');
+        }
+        else
+        {
+            text.Append(label ?? link);
+        }
+
         if (node.TryGetProperty("attrs", out JsonElement attrs))
         {
-            text.Append(Value(attrs, "text") ?? Value(attrs, "shortName") ?? Value(attrs, "url") ?? Value(attrs, "alt"));
+            string? alt = Value(attrs, "alt");
+            if (kind is "media" or "mediaInline" && !string.IsNullOrWhiteSpace(alt))
+            {
+                text.Append('!').Append(alt).Append('!');
+            }
+            else
+            {
+                text.Append(Value(attrs, "text") ?? Value(attrs, "shortName") ?? Value(attrs, "url") ?? alt);
+            }
         }
 
         if (node.TryGetProperty("content", out JsonElement content) && content.ValueKind == JsonValueKind.Array)
@@ -62,6 +80,29 @@ public static class WorklogText
         {
             text.AppendLine();
         }
+    }
+
+    /// <summary>Сохраняет адрес подписанной ссылки в текстовом формате Jira.</summary>
+    private static string? Link(JsonElement node)
+    {
+        if (!node.TryGetProperty("marks", out JsonElement marks) || marks.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (JsonElement mark in marks.EnumerateArray())
+        {
+            if (Value(mark, "type") == "link" && mark.TryGetProperty("attrs", out JsonElement attrs))
+            {
+                string? href = Value(attrs, "href");
+                if (Uri.TryCreate(href, UriKind.Absolute, out Uri? address) && address.Scheme is "http" or "https")
+                {
+                    return href;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Извлекает строковое поле узла.</summary>

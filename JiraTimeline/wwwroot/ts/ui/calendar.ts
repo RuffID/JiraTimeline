@@ -1,24 +1,36 @@
 import { el } from "../shared/dom.js";
-import { caption, dateInput, manualPeriod, period, shiftRange, type Period, type Scale } from "../state/range.js";
+import { dateInput, manualPeriod, monthPeriod, period, shiftRange, type Period, type Scale } from "../state/range.js";
 
-/** При переходе через границу года набор пресетов следует за активным месяцем. */
+/** Для неполных месяцев селекторы показывают начало периода, стрелки у масштаба листают сам период. */
 export function bindCalendar(current: () => Period, apply: (range: Period) => void) {
     const from = el<HTMLInputElement>("from");
     const until = el<HTMLInputElement>("until");
     const month = el<HTMLSelectElement>("month");
+    const year = el<HTMLSelectElement>("year");
+    const previous = el<HTMLButtonElement>("prev");
+    const next = el<HTMLButtonElement>("next");
+    const formatter = new Intl.DateTimeFormat("ru-RU", { month: "long" });
+    const firstYear = new Date(current().start).getFullYear();
+    for (let index = 0; index < 12; index++) {
+        const name = formatter.format(new Date(firstYear, index, 1));
+        month.add(new Option(name[0].toUpperCase() + name.slice(1), String(index)));
+    }
+
     function reflect(range: Period) {
         from.value = dateInput(range.start);
         until.value = dateInput(range.end - 1);
         until.setCustomValidity("");
-        const other = new Option("Другой", "");
-        other.disabled = true;
-        const items = [other];
-        for (let offset = -24; offset <= 12; offset++) {
-            const preset = period("month", range.start, offset);
-            items.push(new Option(caption(preset), String(preset.start)));
+        previous.hidden = next.hidden = range.scale === "month";
+        const start = new Date(range.start);
+        const activeYear = start.getFullYear();
+        month.value = String(start.getMonth());
+        if (year.value !== String(activeYear) || year.options[10]?.value !== String(activeYear)) {
+            year.replaceChildren(...Array.from({ length: 21 }, (_, index) => {
+                const value = String(activeYear + index - 10);
+                return new Option(value, value);
+            }));
+            year.value = String(activeYear);
         }
-        month.replaceChildren(...items);
-        month.value = range.scale === "month" ? String(range.start) : "";
     }
     function choose(range: Period) {
         reflect(range);
@@ -30,13 +42,20 @@ export function bindCalendar(current: () => Period, apply: (range: Period) => vo
         if (next) choose(next);
         else until.reportValidity();
     };
-    month.onchange = () => choose(period("month", Number(month.value)));
+    function chooseMonth(monthOffset = 0, yearOffset = 0) {
+        choose(monthPeriod(Number(year.value) + yearOffset, Number(month.value) + monthOffset));
+    }
+    month.onchange = year.onchange = () => chooseMonth();
+    el("prev-month").onclick = () => chooseMonth(-1);
+    el("next-month").onclick = () => chooseMonth(1);
+    el("prev-year").onclick = () => chooseMonth(0, -1);
+    el("next-year").onclick = () => chooseMonth(0, 1);
     el("today").onclick = () => {
         const scale = current().scale;
         choose(period(scale === "custom" ? "day" : scale, Date.now()));
     };
-    el("prev").onclick = () => choose(shiftRange(current(), -1));
-    el("next").onclick = () => choose(shiftRange(current(), 1));
+    previous.onclick = () => choose(shiftRange(current(), -1));
+    next.onclick = () => choose(shiftRange(current(), 1));
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-period]")) {
         button.onclick = () => {
             const now = Date.now();

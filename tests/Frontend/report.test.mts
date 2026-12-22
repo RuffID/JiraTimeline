@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buckets, defaults, extent, projectOptions, selectRows } from "../../JiraTimeline/wwwroot/dist/state/report.js";
-import { dateInput, localDay, manualPeriod, period, position, shiftRange, ticks } from "../../JiraTimeline/wwwroot/dist/state/range.js";
-import { authors, groupProjects } from "../../JiraTimeline/wwwroot/dist/state/groups.js";
+import { dateInput, localDay, manualPeriod, monthPeriod, period, position, shiftRange, ticks, trendLabels } from "../../JiraTimeline/wwwroot/dist/state/range.js";
+import { authors, groupProjects, insightRows } from "../../JiraTimeline/wwwroot/dist/state/groups.js";
+import { layoutKey } from "../../JiraTimeline/wwwroot/dist/state/columns.js";
+import { catalogs, directory, matchesItem } from "../../JiraTimeline/wwwroot/dist/state/catalog.js";
+import { commentParts } from "../../JiraTimeline/wwwroot/dist/state/comment.js";
 import { preferences } from "../../JiraTimeline/wwwroot/dist/state/preferences.js";
-import { lifetime, sortedEntries, taskDate } from "../../JiraTimeline/wwwroot/dist/state/task.js";
+import { lifetime, sortedEntries, tableDuration, taskDate } from "../../JiraTimeline/wwwroot/dist/state/task.js";
 
 const start = +new Date(2026, 2, 1);
 const month = period("month", start);
@@ -20,8 +23,112 @@ const one = {
 };
 const two = { ...one, key: "OPS-2", resolved: iso(start), entries: [] };
 
+test("без исполнителя идёт перед именами и не входит в число пользователей", () => {
+    const report = { projects: null, issues: [
+        { ...one, assigneeId: "a", assignee: "Алексей" },
+        { ...two, assigneeId: "", assignee: "Без исполнителя", priority: "Без приоритета" }
+    ] };
+    const lookup = directory(report);
+    assert.deepEqual(lookup.choices.assignee, [["-", "Без исполнителя"], ["a", "Алексей"]]);
+    assert.equal(lookup.users.length, 3);
+    assert.equal(lookup.authors.length, 3);
+    assert.equal(lookup.assignees.length, 1);
+    assert.deepEqual(lookup.assignees[0], { id: "a", name: "Алексей", assigned: 1, logs: 2 });
+    const lists = catalogs(report, lookup);
+    const users = lists.find(item => item.title === "Пользователи");
+    assert.deepEqual(users.items().map(item => item.person.id).sort(), ["a", "b", "c"]);
+    assert.deepEqual(lookup.choices.author.map(([id]) => id).sort(), ["a", "b", "c"]);
+    assert.equal(lists.find(item => item.title === "Проекты")?.count, null);
+    assert.equal(lists.find(item => item.title === "Приоритеты")?.count, 1);
+    assert.equal(lookup.choices.priority.length, 2);
+});
+
+test("счётчики соответствуют полным спискам и учитывают проекты без задач", () => {
+    const report = {
+        projects: [{ key: "OPS", name: "Работа" }, { key: "OTHER", name: "Без задач" }],
+        issues: [
+            { ...one, typeId: "100", statusColor: "green", priorityColor: "#556677" },
+            { ...two, typeId: "101", assigneeId: "another" }
+        ]
+    };
+    const lookup = directory(report);
+    const lists = catalogs(report, lookup);
+    assert.deepEqual(lists.map(list => list.title), ["Задачи", "Проекты", "Типы задач", "Статусы",
+        "Приоритеты", "Пользователи", "Списания"]);
+    assert.deepEqual(lists.map(list => list.count), [2, 2, 2, 1, 1, 5, 4]);
+    for (const list of lists) assert.equal(list.items().length, list.count);
+    assert.equal(lookup.choices.assignee.length, 2);
+    assert.equal(lookup.choices.type.length, 1);
+    assert.equal(lookup.choices.status[0][2], "green");
+    assert.equal(lookup.choices.priority[0][2], "#556677");
+    assert.equal(lists[0].items().filter(item => matchesItem(item, "ops-21")).length, 1);
+    assert.equal(lists[1].items().filter(item => matchesItem(item, "без задач")).length, 1);
+    assert.equal(lists[5].items().filter(item => matchesItem(item, "мария")).length, 2);
+});
+
+test("загруженный пустой справочник отличим от отсутствующего", () => {
+    const report = { issues: [], projects: [] };
+    const lists = catalogs(report, directory(report));
+    assert.ok(lists.every(list => list.count === 0 && list.items().length === 0));
+});
+
+test("ширины сохраняются раздельно, даты и неверные размеры игнорируются", () => {
+    const saved = preferences(null);
+    for (const board of [true, false]) {
+        for (const projects of [true, false]) {
+            const layout = layoutKey(board, projects);
+            saved.widths[layout] = { spent: 150 + Number(board) * 10 + Number(projects), created: 145, name: -1 };
+        }
+    }
+    saved.widths.tableProjects.key = 1;
+    saved.widths.tableTasks.key = 175;
+    saved.widths.tableTasks.summary = 465;
+    assert.deepEqual(preferences(JSON.stringify(saved)).widths, {
+        tableTasks: { key: 175, spent: 150, summary: 465 }, tableProjects: { spent: 151, key: 98 },
+        boardTasks: { spent: 160 }, boardProjects: { spent: 161 }
+    });
+});
+
+test("фильтр проекта и порядок времени расшифровки не меняют отчёт", () => {
+    const rows = [one, two, { ...two, project: "DEV" }].map((issue, i) => ({
+        issue, spent: [400, 0, 100][i], logs: [], duration: 1
+    }));
+    assert.deepEqual(insightRows(rows, "OPS", false).map(row => row.spent), [0, 400]);
+    assert.deepEqual(insightRows(rows, "", true).map(row => row.spent), [400, 100, 0]);
+    assert.deepEqual(rows.map(row => row.spent), [400, 0, 100]);
+});
+
+test("ссылки сохраняют подпись, скобки в URL, переносы и знаки препинания", () => {
+    assert.deepEqual(commentParts("[Сайт|https://example.org/]\n(https://example.org/test(a))."), [
+        { text: "Сайт", href: "https://example.org/" }, { text: "\n(" },
+        { text: "https://example.org/test(a)", href: "https://example.org/test(a)" }, { text: ")." }
+    ]);
+    assert.equal(commentParts("<b>[сайт|javascript:alert(1)]</b>").some(part => part.href), false);
+});
+
+test("вложения в тексте и Jira-разметке отделены от внешних ссылок", () => {
+    const parts = commentParts("image-20261221-110211.png, !Снимок экрана.jpg! [^test.webp] https://example.org/a.png");
+    assert.deepEqual(parts.filter(item => item.image).map(item => item.text),
+        ["image-20261221-110211.png", "Снимок экрана.jpg", "test.webp"]);
+    assert.equal(parts.at(-1)?.href, "https://example.org/a.png");
+});
+
+test("даты в таблице начинаются со времени и содержат сокращённый месяц", () => {
+    const date = iso(+new Date(2026, 10, 30, 16, 33, 54));
+    assert.equal(taskDate(date, "short"), "16:33, 30 нояб. 2026 г.");
+    assert.equal(taskDate(date), "16:33, 30 ноября 2026 г.");
+});
+
+test("длительность в таблице показывает полные часы и минуты без секунд", () => {
+    assert.equal(tableDuration(0), "0 мин");
+    assert.equal(tableDuration(59999), "< 1 мин");
+    assert.equal(tableDuration(119999), "1 мин");
+    assert.equal(tableDuration(3600000), "1 ч");
+    assert.equal(tableDuration((25 * 3600 + 34 * 60 + 59) * 1000), "25 ч 34 мин");
+});
+
 test("дата в задаче начинается со времени и содержит полное название месяца", () => {
-    assert.equal(taskDate(iso(+new Date(2026, 9, 19, 16, 27))), "16:27 19 октября 2026 г.");
+    assert.equal(taskDate(iso(+new Date(2026, 9, 19, 16, 27))), "16:27, 19 октября 2026 г.");
 });
 
 test("календарный срок учитывает високосный февраль, годы, месяцы и остаток", () => {
@@ -41,6 +148,16 @@ test("сортировка по началу и длительности мен�
     assert.equal(order("seconds", true), "cab");
     assert.equal(order("seconds", false), "bac");
     assert.equal(items[0].author, "a");
+});
+
+test("месяц и год выбираются независимо, переход через январь и декабрь меняет год", () => {
+    const december = monthPeriod(2026, -1);
+    assert.equal(dateInput(december.start), "2025-12-01");
+    assert.equal(dateInput(december.end), "2026-01-01");
+    assert.equal(dateInput(monthPeriod(2026, 12).start), "2027-01-01");
+    assert.equal(dateInput(monthPeriod(2024, 1).end - 1), "2024-02-29");
+    assert.equal(dateInput(monthPeriod(2025, 1).end - 1), "2025-02-28");
+    assert.equal(dateInput(monthPeriod(2025, 3).end - 1), "2025-04-30");
 });
 
 test("полный месяц распознаётся по обеим датам, включая 29 февраля и смену года", () => {
@@ -132,6 +249,28 @@ test("растяжение шкалы включает обе границы ж�
     assert.equal(position(month, Date.parse(one.created)), 0);
     assert.equal(position(month, Date.parse(one.resolved)), 100);
     assert.equal(rows[0].spent, 4200);
+});
+
+test("даты под столбиками декабря остаются на месте при сужении графика", () => {
+    const days = ticks(monthPeriod(2026, 11));
+    const wide = trendLabels(days, 52);
+    assert.deepEqual(wide, Array.from({ length: 31 }, (_, i) => String(i + 1)));
+    const narrow = trendLabels(days, 14);
+    assert.equal(narrow[0], "1");
+    assert.equal(narrow.at(-1), "31");
+    assert.ok(narrow.includes(""));
+    narrow.forEach((label, i) => { if (label) assert.equal(label, wide[i]); });
+});
+
+test("подписи графика соответствуют шагу шкалы и местной дате", () => {
+    const day = ticks(period("day", +new Date(2026, 11, 1)));
+    assert.deepEqual(trendLabels(day, 50).slice(0, 3), ["00", "01", "02"]);
+    const week = ticks(period("week", +new Date(2026, 11, 1)));
+    assert.deepEqual(trendLabels(week, 50).slice(0, 2), ["пн 30", "вт 1"]);
+    const months = ticks(manualPeriod("2026-12-01", "2027-02-28"));
+    assert.deepEqual(trendLabels(months, 50), ["дек 26", "янв 27", "февр 27"]);
+    const years = ticks(manualPeriod("2023-01-01", "2026-12-31"));
+    assert.deepEqual(trendLabels(years, 50), ["2023", "2024", "2025", "2026"]);
 });
 
 test("февраль високосного года и неделя с понедельника", () => {

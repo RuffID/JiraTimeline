@@ -1,11 +1,28 @@
 import { node } from "../shared/dom.js";
+import { addProjectIcon, addTypeIcon, avatar, priorityTone, statusTone } from "./identity.js";
 
 const controls = new Map<HTMLSelectElement, HTMLButtonElement>();
+const displayed = new WeakMap<HTMLButtonElement, HTMLOptionElement>();
+
+function decorate(button: HTMLButtonElement, field: string, option: HTMLOptionElement) {
+    const hint = option.dataset.hint;
+    if (field === "type") addTypeIcon(button, hint ?? null, option.text);
+    if (field === "project" || field === "insight-project") addProjectIcon(button, option.value, option.text);
+    if (field === "status") statusTone(button, hint);
+    if (field === "priority") {
+        priorityTone(button, hint);
+        button.classList.toggle("priority-choice", !!hint);
+    }
+    if ((field === "assignee" || field === "author") && option.value && option.value !== "-") {
+        button.prepend(avatar(option.value, option.text));
+    }
+}
 
 /** Select хранит значение и набор вариантов. Оформление заменяем только при поддержке popover. */
 export function bindChoices() {
     if (!("showPopover" in HTMLElement.prototype)) return;
-    for (const select of document.querySelectorAll<HTMLSelectElement>("[data-app] select")) {
+    for (const select of document.querySelectorAll<HTMLSelectElement>("[data-app] select, [data-insight-project]")) {
+        const calendar = select.id === "month" || select.id === "year";
         const label = select.labels?.[0];
         const name = label?.textContent?.trim() || select.name;
         const trigger = node("button", "form-select choice truncate");
@@ -40,6 +57,7 @@ export function bindChoices() {
             for (const option of select.options) {
                 if (option.disabled || !option.text.toLocaleLowerCase("ru").includes(query)) continue;
                 const button = node("button", "", option.text);
+                decorate(button, select.id, option);
                 button.type = "button";
                 button.setAttribute("aria-pressed", String(option.selected));
                 button.onclick = () => {
@@ -58,7 +76,7 @@ export function bindChoices() {
         function place() {
             if (!popup.matches(":popover-open")) return;
             const rect = trigger.getBoundingClientRect();
-            const width = Math.min(innerWidth - 24, Math.max(rect.width, 290));
+            const width = Math.min(innerWidth - 24, Math.max(rect.width, calendar ? 140 : 290));
             const above = innerHeight - rect.bottom < 290 && rect.top > innerHeight - rect.bottom;
             popup.style.width = width + "px";
             popup.style.left = Math.max(12, Math.min(rect.left, innerWidth - width - 12)) + "px";
@@ -73,7 +91,7 @@ export function bindChoices() {
             trigger.setAttribute("aria-expanded", String(open));
             if (!open) return;
             search.value = "";
-            search.hidden = caption.hidden = select.id === "mode";
+            search.hidden = caption.hidden = calendar || select.id === "mode";
             populate();
             place();
             const current = list.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
@@ -103,9 +121,24 @@ export function bindChoices() {
 
 export function refreshChoices() {
     for (const [select, trigger] of controls) {
-        const text = select.selectedOptions[0]?.text ?? "Все";
+        const option = select.selectedOptions[0];
         trigger.disabled = select.disabled;
-        trigger.title = trigger.textContent = text;
+        if (option && displayed.get(trigger) === option) continue;
+        const text = option?.text ?? "Все";
+        trigger.title = text;
+        trigger.replaceChildren(node("span", "truncate", text));
+        if (select.id === "month") {
+            // Все названия занимают одну ячейку сетки. Ширину задаёт самое длинное в текущем шрифте.
+            for (const item of select.options) {
+                const sample = node("span", "month-sample", item.text);
+                sample.setAttribute("aria-hidden", "true");
+                trigger.append(sample);
+            }
+        }
+        if (option) {
+            decorate(trigger, select.id, option);
+            displayed.set(trigger, option);
+        } else displayed.delete(trigger);
         trigger.setAttribute("aria-label", trigger.dataset.label + " · " + text);
     }
 }

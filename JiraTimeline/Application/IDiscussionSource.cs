@@ -9,5 +9,5 @@ public interface IDiscussionSource
     Task<string> WorklogAsync(string key, string id, CancellationToken ct);
 
     /// <summary>Читает одну страницу обсуждения задачи, начиная с указанной позиции.</summary>
-    Task<CommentPage> CommentsAsync(string key, int start, CancellationToken ct);
+    Task<CommentPage> CommentsAsync(string key, int start, bool descending, CancellationToken ct);
 }

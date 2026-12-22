@@ -4,12 +4,17 @@ import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
 import { preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
+import { catalogs, directory } from "../state/catalog.js";
+import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
+import { layoutKey } from "../state/columns.js";
+import { resizeColumns } from "../ui/columns.js";
 import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
 import { bindChoices, refreshChoices } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
 import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
+import { projectLabel } from "../ui/identity.js";
 import { renderHelpTooltip } from "../shared/helpTooltip.js";
 
 const pageSize = 50;
@@ -31,9 +36,9 @@ function persist() {
 
 export function setReport(data: Report) {
     report = data;
-    el("stored-issues").textContent = data.issues.length.toLocaleString("ru-RU");
-    el("stored-projects").textContent = data.projects?.length.toLocaleString("ru-RU") ?? "—";
-    options(data.issues, data.projects, filters);
+    const lookup = directory(data);
+    showCatalogs(catalogs(data, lookup));
+    options(lookup, data.projects, filters);
     if (drill && !data.issues.some(task => task.project === drill)) drill = "";
     restoreControls();
     render();
@@ -76,8 +81,10 @@ function render(resetPage = false) {
     const count = Object.values(filters.values).filter(Boolean).length + Number(filters.min !== null) + Number(filters.max !== null);
     el("count").textContent = count ? String(count) : "";
     const scope = filters.mode === "work" ? "Часы по дате списания" : "Все часы по задачам, решённым за период";
-    el("scope").textContent = (drill ? drill + " · " : "") + scope + (board ? "  ·  Шкала " + caption(axis) : "")
+    const scopeLabel = el("scope");
+    scopeLabel.textContent = scope + (board ? "  ·  Шкала " + caption(axis) : "")
         + (projects && board ? " · Чем темнее ячейка, тем больше списано" : "");
+    if (drill) scopeLabel.prepend(projectLabel(drill), " · ");
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-group]")) {
         button.setAttribute("aria-pressed", String(button.dataset.group === (projects ? "projects" : "tasks")));
     }
@@ -97,8 +104,14 @@ function render(resetPage = false) {
         "При входе загружается только справочник проектов. Нажмите «Обновить», чтобы получить задачи и списания."));
     else if (!report.issues.length) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
     else if (!rows.length) pane.replaceChildren(empty("Нет совпадений", "Измените период, условия отбора или сбросьте фильтры."));
-    else if (board) pane.replaceChildren(timeline(visible, axis, slice));
-    else pane.replaceChildren(slice ? projectTable(slice, prefs.projectOrder, prefs.projectDescending) : table(visible, filters));
+    else {
+        const grid = board ? timeline(visible, axis, slice)
+            : slice ? projectTable(slice, prefs.projectOrder, prefs.projectDescending) : table(visible, filters);
+        if (board && fit) grid.classList.add("fit-axis");
+        pane.replaceChildren(grid);
+        const layout = layoutKey(board, projects);
+        resizeColumns(grid, layout, prefs.widths[layout], persist);
+    }
     pane.scrollTo(0, 0);
 }
 
@@ -192,6 +205,7 @@ export function bindDashboard() {
     bindCalendar(() => range, next => { range = next; render(true); });
     bindHints();
     bindChoices();
+    bindCatalogs();
     refreshChoices();
     bindDialogs(prefs.center, center => { prefs.center = center; persist(); });
     el("zone").textContent = "Местное время · " + Intl.DateTimeFormat().resolvedOptions().timeZone;

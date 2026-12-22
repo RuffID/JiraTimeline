@@ -17,6 +17,10 @@ namespace JiraTimeline.Tests;
 public class JiraImportTests
 {
     private const string PROFILE = """{"accountId":"owner"}""";
+    private const string USERS = """
+        [{"accountId":"owner","displayName":"Администратор","avatarUrls":{"48x48":"https://example.org/owner.png"}},
+         {"accountId":"bob","displayName":"Борис"}]
+        """;
     private const string PROJECTS = """
         {"startAt":0,"isLast":true,"total":1,"values":[{"id":"7","key":"ABC","name":"Работа"}]}
         """;
@@ -46,8 +50,8 @@ public class JiraImportTests
         """;
     private const string LAST = """
         {"issues":[{"key":"ABC-2","fields":{
-          "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug"},
-          "status":{"name":"Готово"},"assignee":{"accountId":"bob","displayName":"Борис"},
+          "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug","id":"10001"},
+          "status":{"name":"Готово"},"assignee":{"accountId":"bob","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
           "created":"2026-03-01T09:00:00Z","resolutiondate":null,
           "statuscategorychangedate":"2026-03-02T09:00:00Z","worklog":{"startAt":0,"total":0,"worklogs":[]}
         }}],"isLast":true}
@@ -58,9 +62,10 @@ public class JiraImportTests
     public async Task PublishesCompletePagesWithUtcDatesAndAuthorIds()
     {
         // Arrange
-        using Replies handler = new(PROFILE, FIRST_PROJECT, SECOND_PROJECT, PAGE, MORE, LAST);
+        const string inactive = """[{"accountId":"inactive","displayName":"Олег","active":false}]""";
+        using Replies handler = new(PROFILE, FIRST_PROJECT, SECOND_PROJECT, USERS, inactive, "[]", PAGE, MORE, LAST);
         using HttpClient http = new(handler);
-        Store store = new();
+        ReportStoreStub store = new();
         Events events = new();
         SyncQueue queue = new();
         SyncService service = new(Reader(http), store, queue, TimeProvider.System, events);
@@ -70,6 +75,11 @@ public class JiraImportTests
 
         // Assert
         Assert.NotNull(store.Saved);
+        Assert.Equal(4, store.Users.Count);
+        Assert.Contains(new JiraUser("owner", "Администратор", "https://example.org/owner.png"), store.Users);
+        Assert.Contains(new JiraUser("inactive", "Олег", null), store.Users);
+        Assert.Contains(new JiraUser("bob", "Борис", "https://example.org/bob.png"), store.Users);
+        Assert.Contains(new JiraUser("anna", "Анна", "https://example.org/avatar.png"), store.Users);
         Assert.Equal(2, store.Saved.Issues.Count);
         Issue task = store.Saved.Issues[0];
         Assert.Equal(4200, task.Entries.Sum(item => item.Seconds));
@@ -80,7 +90,12 @@ public class JiraImportTests
         Assert.Equal("WorklogBody" + Environment.NewLine + "@bob", task.Entries[0].Comment);
         Assert.Equal("PlainBody", task.Entries[1].Comment);
         Assert.Equal("https://example.org/avatar.png", task.Entries[0].AvatarUrl);
+        Assert.Null(task.TypeId);
+        Assert.Equal("10001", store.Saved.Issues[1].TypeId);
+        Assert.Equal("https://example.org/bob.png", store.Saved.Issues[1].AssigneeAvatarUrl);
         string json = JsonSerializer.Serialize(store.Saved);
+        Assert.DoesNotContain("bob.png", json);
+        Assert.DoesNotContain("owner.png", json);
         Assert.DoesNotContain("avatar.png", json);
         Assert.DoesNotContain("WorklogBody", json);
         Assert.DoesNotContain("PlainBody", json);
@@ -94,9 +109,12 @@ public class JiraImportTests
         Assert.Equal("/rest/api/3/myself", handler.Paths[0]);
         Assert.Contains("/rest/api/3/project/search?startAt=0", handler.Paths[1]);
         Assert.Contains("/rest/api/3/project/search?startAt=1", handler.Paths[2]);
-        Assert.DoesNotContain("project in", Uri.UnescapeDataString(handler.Paths[3]), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/rest/api/3/issue/ABC-1/worklog?startAt=1", handler.Paths[4]);
-        Assert.Contains("nextPageToken=a%2Bb", handler.Paths[5]);
+        Assert.Equal("/rest/api/3/users/search?startAt=0&maxResults=100", handler.Paths[3]);
+        Assert.Equal("/rest/api/3/users/search?startAt=2&maxResults=100", handler.Paths[4]);
+        Assert.Equal("/rest/api/3/users/search?startAt=3&maxResults=100", handler.Paths[5]);
+        Assert.DoesNotContain("project in", Uri.UnescapeDataString(handler.Paths[6]), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("/rest/api/3/issue/ABC-1/worklog?startAt=1", handler.Paths[7]);
+        Assert.Contains("nextPageToken=a%2Bb", handler.Paths[8]);
         Assert.NotNull(store.Saved.Projects);
         Assert.Equal(2, store.Saved.Projects.Count);
         Assert.Equal(new JiraProject("8", "XYZ", "Без задач"), store.Saved.Projects[1]);
@@ -117,7 +135,7 @@ public class JiraImportTests
         using HttpClient http = new(handler);
         JiraReader source = Reader(http);
         DateTimeOffset previous = new(2026, 3, 5, 0, 0, 0, TimeSpan.Zero);
-        Store store = new() { Saved = new Report(source.Site, previous, [], null) };
+        ReportStoreStub store = new() { Saved = new Report(source.Site, previous, [], null) };
         SyncQueue queue = new();
         Dashboard dashboard = new(store, source, queue);
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
@@ -161,7 +179,7 @@ public class JiraImportTests
         using HttpClient http = new(handler);
         JiraReader source = Reader(http);
         Report previous = new(source.Site, null, [], [new JiraProject("10", "OLD", "До обновления")]);
-        Store store = new() { Saved = previous };
+        ReportStoreStub store = new() { Saved = previous };
         Events events = new();
         SyncService service = new(source, store, new SyncQueue(), TimeProvider.System, events);
 
@@ -174,6 +192,31 @@ public class JiraImportTests
         Assert.Empty(events.Messages);
     }
 
+    /// <summary>Ошибки справочника не заменяют предыдущий отчёт частичной выдачей.</summary>
+    [Theory]
+    [InlineData("[]", "[]")]
+    [InlineData(USERS, USERS)]
+    [InlineData(USERS, """[{"displayName":"Нет ID"}]""")]
+    public async Task RejectsInvalidUsers(string first, string next)
+    {
+        // Arrange
+        using Replies handler = new(PROFILE, PROJECTS, first, next, "[]", LAST);
+        using HttpClient http = new(handler);
+        JiraReader source = Reader(http);
+        Report previous = new(source.Site, null, [], []);
+        ReportStoreStub store = new() { Saved = previous };
+        SyncService service = new(source, store, new SyncQueue(), TimeProvider.System, new Events());
+
+        // Act
+        Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.IsType<InvalidDataException>(error);
+        Assert.Same(previous, store.Saved);
+        Assert.Empty(store.Users);
+        Assert.DoesNotContain(handler.Paths, path => path.Contains("search/jql"));
+    }
+
     /// <summary>При разрыве пагинации нельзя публиковать частичные данные или писать об успехе.</summary>
     [Theory]
     [InlineData("""{"startAt":1,"total":2,"worklogs":[]}""")]
@@ -183,9 +226,9 @@ public class JiraImportTests
     public async Task RejectsInconsistentWorklogs(string badPage)
     {
         // Arrange
-        using Replies handler = new(PROFILE, PROJECTS, PAGE, badPage);
+        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", PAGE, badPage);
         using HttpClient http = new(handler);
-        Store store = new();
+        ReportStoreStub store = new();
         Events events = new();
         SyncService service = new(Reader(http), store, new SyncQueue(), TimeProvider.System, events);
 
@@ -203,10 +246,10 @@ public class JiraImportTests
     public async Task SuppressesSuccessOnWriteFailure()
     {
         // Arrange
-        using Replies handler = new(PROFILE, PROJECTS, LAST);
+        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", LAST);
         using HttpClient http = new(handler);
         Events events = new();
-        SyncService service = new(Reader(http), new Store { Reject = true }, new SyncQueue(), TimeProvider.System, events);
+        SyncService service = new(Reader(http), new ReportStoreStub { Reject = true }, new SyncQueue(), TimeProvider.System, events);
 
         // Act
         Exception? error = await Record.ExceptionAsync(() => service.RunAsync(TestContext.Current.CancellationToken));
@@ -225,7 +268,7 @@ public class JiraImportTests
         using HttpClient http = new(handler);
         ClaimsPrincipal visitor = new(new ClaimsIdentity());
         SyncQueue queue = new();
-        Dashboard dashboard = new(new Store(), Reader(http), queue);
+        Dashboard dashboard = new(new ReportStoreStub(), Reader(http), queue);
 
         // Act
         ServiceResult<Report> report = await dashboard.ReadAsync(visitor, TestContext.Current.CancellationToken);
@@ -269,7 +312,7 @@ public class JiraImportTests
         // Arrange
         using Replies handler = new();
         using HttpClient http = new(handler);
-        Details store = new(available);
+        AvatarStoreStub store = new(available);
         DetailsService service = new(Reader(http), store, store, TimeProvider.System);
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
         ClaimsPrincipal guest = new();
@@ -312,54 +355,6 @@ public class JiraImportTests
         Assert.Equal(expected, allowed);
     }
 
-    /// <summary>Подставляет единый источник комментариев и кэш в памяти.</summary>
-    private class Details(bool available) : IDetailStore, IAvatarReader
-    {
-        private AvatarSource _entry = new("https://example.atlassian.net/avatar", null, null);
-        public int Downloads { get; private set; }
-        public int Lookups { get; private set; }
-
-        /// <inheritdoc />
-        public Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
-        {
-            return Task.FromResult<string?>("Комментарий");
-        }
-
-        /// <inheritdoc />
-        public Task<bool> HasIssueAsync(string site, string key, CancellationToken ct)
-        {
-            return Task.FromResult(key == "ABC-1");
-        }
-
-        /// <inheritdoc />
-        public Task<bool> UpdateCommentAsync(string site, string key, string id, string previous, string text, CancellationToken ct)
-        {
-            throw new NotSupportedException();
-        }
-
-        /// <inheritdoc />
-        public Task<AvatarSource?> FindAsync(string site, string id, CancellationToken ct)
-        {
-            Lookups++;
-            return Task.FromResult<AvatarSource?>(_entry);
-        }
-
-        /// <inheritdoc />
-        public Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct)
-        {
-            _entry = new AvatarSource(url, image, now);
-            return Task.CompletedTask;
-        }
-
-        /// <inheritdoc />
-        public Task<Avatar?> LoadAsync(string url, CancellationToken ct)
-        {
-            Downloads++;
-            Avatar? image = available ? new Avatar([1], "image/png") : null;
-            return Task.FromResult(image);
-        }
-    }
-
     /// <summary>Создаёт реальный адаптер поверх изолированной очереди ответов.</summary>
     private static JiraReader Reader(HttpClient http)
     {
@@ -386,39 +381,6 @@ public class JiraImportTests
             };
 
             return Task.FromResult(response);
-        }
-    }
-
-    /// <summary>Фиксирует только опубликованный снимок.</summary>
-    private class Store : IReportStore
-    {
-        public Report? Saved { get; set; }
-        public bool Reject { get; init; }
-
-        /// <inheritdoc />
-        public Task<Report> LoadAsync(string site, CancellationToken ct)
-        {
-            return Task.FromResult(Saved ?? new Report(site, null, [], null));
-        }
-
-        /// <inheritdoc />
-        public Task SaveProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct)
-        {
-            Report previous = Saved ?? new Report(site, null, [], null);
-            Saved = previous with { Projects = projects };
-            return Task.CompletedTask;
-        }
-
-        /// <inheritdoc />
-        public Task ReplaceAsync(Report report, CancellationToken ct)
-        {
-            if (Reject)
-            {
-                throw new IOException();
-            }
-
-            Saved = report;
-            return Task.CompletedTask;
         }
     }
 
