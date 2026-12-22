@@ -75,7 +75,8 @@ button.stat:hover > span::after { color: var(--jt-brand); }
 .insights { width: min(710px, calc(100vw - 24px)); }
 .insights[open], .insights-content { display: flex; flex-direction: column; min-height: 0; }
 .insight-controls:not([hidden]) { display: flex; gap: 10px; padding: 2px 3px 14px; }
-.insight-controls > .form-select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.insight-controls > :is(.form-select, .insight-type) { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.insight-type .form-select { width: 100%; text-overflow: ellipsis; }
 .insight-controls > .control { flex: none; }
 .insights .segments { margin-bottom: 14px; }
 .breakdown-list { max-height: 53dvh; padding: 3px; }
@@ -122,6 +123,9 @@ button.stat:hover > span::after { color: var(--jt-brand); }
 .rank-2 { color: #45536b; background: linear-gradient(135deg, #f3f6fa, #cbd6e5); }
 .rank-3 { color: #793e21; background: linear-gradient(135deg, #ffefdc, #edb18e); }
 @media (max-width: 540px) {
+    /* На узком экране оставляем проект и сортировку рядом под типом задачи. */
+    .insight-controls { flex-wrap: wrap; }
+    .insight-controls > .insight-type { flex-basis: 100%; }
     .breakdown { gap: 7px; padding: 12px 2px; font-size: .82rem; flex-wrap: wrap; }
     .breakdown .identity { min-width: 28%; }
     .face { width: 32px; }

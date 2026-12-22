@@ -57,7 +57,7 @@ public class IssueDeltaWriter(
         }
     }
 
-    /// <summary>Сравнивает поля с исходными значениями, чтобы не затирать параллельные обновления текста.</summary>
+    /// <summary>Отмечает только изменившиеся поля задач и списаний.</summary>
     private void StageExisting(IssueRow saved, IssueRow next, List<string> removed)
     {
         Dictionary<string, EntryRow> pending = next.Entries.ToDictionary(row => row.Id);

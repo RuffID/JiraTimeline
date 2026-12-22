@@ -3,18 +3,12 @@ using JiraTimeline.Application.Models;
 
 namespace JiraTimeline.Tests;
 
-/// <summary>Подставляет единый источник комментариев и кэш в памяти.</summary>
+/// <summary>Подставляет источник аватара и кэш в памяти.</summary>
 internal sealed class AvatarStoreStub(bool available) : IDetailStore, IAvatarReader
 {
     private AvatarSource _entry = new("https://example.atlassian.net/avatar", null, null);
     public int Downloads { get; private set; }
     public int Lookups { get; private set; }
-
-    /// <inheritdoc />
-    public Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
-    {
-        return Task.FromResult<string?>("Комментарий");
-    }
 
     /// <inheritdoc />
     public Task<string?> ProjectIdAsync(string site, string key, CancellationToken ct)
@@ -32,12 +26,6 @@ internal sealed class AvatarStoreStub(bool available) : IDetailStore, IAvatarRea
     public Task<bool> HasIssueAsync(string site, string key, CancellationToken ct)
     {
         return Task.FromResult(key == "ABC-1");
-    }
-
-    /// <inheritdoc />
-    public Task<bool> UpdateCommentAsync(string site, string key, string id, string previous, string text, CancellationToken ct)
-    {
-        throw new NotSupportedException();
     }
 
     /// <inheritdoc />

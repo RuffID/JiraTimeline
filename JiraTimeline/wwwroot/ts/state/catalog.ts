@@ -1,12 +1,11 @@
 import type { Entry, Issue, Labels, Participant, Report } from "../api/models.js";
-import { projectOptions, typeKey, type Facet, type Row } from "./report.js";
-type Choice = [id: string, name: string, hint?: string | null];
+import { projectOptions, typeGroup, typeKey, type Facet, type Row } from "./report.js";
+export type Choice = [id: string, name: string, hint?: string | null];
 const collator = new Intl.Collator("ru", { numeric: true });
 
 /** Справочники и фильтры строятся из одного снимка до применения периода и отбора. */
-export function directory(report: Report) {
+export function directory(report: Report, mergeTypes = false) {
     const people = new Map<string, Participant>(report.index?.participants.map(person => [person.id, person]));
-    const types = new Map<string, Labels>();
     const statuses = new Map<string, Labels>();
     const priorities = new Map<string, Labels>();
     let unassigned = report.index?.unassigned ?? false;
@@ -27,8 +26,9 @@ export function directory(report: Report) {
             logs += issue.entries.length;
         }
     }
-    for (const issue of report.index?.labels ?? report.issues) {
-        types.set(typeKey(issue), issue);
+    const labels = report.index?.labels ?? report.issues;
+    const { types, choices: typeOptions } = typeDirectory(labels, mergeTypes);
+    for (const issue of labels) {
         if (!statuses.has(issue.status) || issue.statusColor) statuses.set(issue.status, issue);
         if (!priorities.has(issue.priority) || issue.priorityColor) priorities.set(issue.priority, issue);
     }
@@ -36,17 +36,11 @@ export function directory(report: Report) {
     const assignees = users.filter(user => user.assigned);
     const authors = users.filter(user => user.logs);
     const byName = (map: Map<string, Labels>) => [...map.keys()].sort(collator.compare);
-    const names = new Map<string, number>();
-    for (const issue of types.values()) names.set(issue.type, (names.get(issue.type) ?? 0) + 1);
-    const typeOptions = [...types.values()].map((item): Choice => {
-        const suffix = names.get(item.type)! > 1 ? " · " + (item.typeId ?? "без ID") : "";
-        return [typeKey(item), item.type + suffix, item.typeId];
-    }).sort((a, b) => collator.compare(a[1], b[1]));
     const choices: Record<Facet, Choice[]> = {
         project: projectOptions(report.projects ?? []),
         assignee: assignees.map(user => [user.id, user.name]),
         author: authors.map(user => [user.id, user.name]),
-        type: typeOptions,
+        type: typeOptions.type,
         priority: byName(priorities).map(name => [name, name, priorities.get(name)?.priorityColor]),
         status: byName(statuses).map(name => [name, name, statuses.get(name)?.statusColor])
     };
@@ -55,6 +49,39 @@ export function directory(report: Report) {
 }
 
 export type Directory = ReturnType<typeof directory>;
+
+/** Для таблицы берём сводку отчёта, для окна «Задачи» — только типы из открытой выборки. */
+export function typeDirectory(labels: Labels[], mergeTypes: boolean) {
+    const types = new Map<string, Labels>();
+    for (const item of labels) types.set(typeKey(item), item);
+    const names = new Map<string, number>();
+    for (const issue of types.values()) names.set(issue.type, (names.get(issue.type) ?? 0) + 1);
+    const typeOptions = new Map<string, Choice>();
+    for (const [id, item] of types) {
+        const duplicate = names.get(item.type)! > 1;
+        if (mergeTypes && duplicate) {
+            const group = typeGroup(item.type);
+            if (!typeOptions.get(group)?.[2]) typeOptions.set(group, [group, item.type, item.typeId]);
+        } else {
+            const suffix = duplicate ? " · " + (item.typeId ?? "без ID") : "";
+            typeOptions.set(id, [id, item.type + suffix, item.typeId]);
+        }
+    }
+    const type = [...typeOptions.values()].sort((a, b) => collator.compare(a[1], b[1]));
+    return { types, choices: { type } };
+}
+
+/** При разделении возвращаем прежний ID. Если его нет, не выбираем произвольный тип за пользователя. */
+export function typeSelection(data: ReturnType<typeof typeDirectory>, selected?: string, previous?: string): string | undefined {
+    if (!selected || data.choices.type.some(([key]) => key === selected)) return selected;
+    const item = data.types.get(selected);
+    if (item) return typeGroup(item.type);
+    if (!selected.startsWith("group:")) return selected;
+    const matches = [...data.types].filter(([, type]) => typeGroup(type.type) === selected);
+    if (matches.length === 1) return matches[0][0];
+    return matches.find(([key]) => key === previous)?.[0];
+}
+
 /** Исключаем только подтверждённо неактивных. Участие сверяем до прочих фильтров. */
 export function visiblePeople(data: Directory, period: Row[]): Directory {
     const present = new Set<string>();

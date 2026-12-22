@@ -196,7 +196,7 @@ public class ReportWriter(
         }
     }
 
-    /// <summary>Включает тексты списаний только для внутренней копии без загрузки профилей.</summary>
+    /// <summary>Загружает задачи со списаниями без профилей и кэша комментариев.</summary>
     public static IQueryable<IssueRow> ArchiveIssues(IQueryable<ImportRow> current)
     {
         return current.SelectMany(row => row.Issues).Include(issue => issue.Entries).AsSingleQuery();
@@ -268,8 +268,7 @@ public class ReportWriter(
                 Started = item.Started,
                 Seconds = item.Seconds,
                 AuthorId = item.AuthorId,
-                Author = item.Author,
-                Comment = item.Comment
+                Author = item.Author
             }).ToList()
         };
     }

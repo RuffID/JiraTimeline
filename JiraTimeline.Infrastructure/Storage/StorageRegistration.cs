@@ -29,6 +29,7 @@ public static class StorageRegistration
         services.AddScoped<CatalogReader>();
         services.AddScoped<IReportStore, ReportStore>();
         services.AddScoped<IDetailStore, DetailStore>();
+        services.AddScoped<ICommentCache, CommentCache>();
         services.AddScoped<IScheduleStore, ScheduleStore>();
         services.AddScoped<IIconStore, IconStore>();
 

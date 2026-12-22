@@ -20,7 +20,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .note-popup { width: min(620px, calc(100vw - 24px)); }
 .note-popup h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 400; }
 .note-amount { font-size: .92rem; color: var(--jt-hover); background: var(--jt-tint); padding: 5px 10px; border-radius: 9px; }
-.note-state { display: block; min-height: 1.5em; margin-top: 12px; }
 .comment-link { color: var(--jt-brand); text-decoration: underline; text-underline-offset: .18em; overflow-wrap: anywhere; }
 .comment-link:hover { color: var(--jt-hover); text-decoration-thickness: 2px; }
 .attachment-link { max-width: 100%; text-align: left; cursor: zoom-in; font-weight: 550; }
@@ -228,7 +227,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .discussion-table td:last-child { white-space: pre-wrap; }
 .discussion-table td:nth-child(2) { font-size: .81rem; color: var(--jt-muted); }
 .discussion-footer { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
-.discussion-footer span { margin-right: auto; }
+.discussion-footer > span { margin-right: auto; }
 @media (max-width: 560px) {
     .drawer-head { padding-block: 10px; gap: 5px; }
     .discussion-trigger { padding-inline: 7px; font-size: .77rem; }

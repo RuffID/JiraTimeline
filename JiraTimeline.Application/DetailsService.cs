@@ -7,23 +7,6 @@ namespace JiraTimeline.Application;
 public class DetailsService(
     IJiraSource source, IDetailStore store, IAvatarReader reader, TimeProvider clock)
 {
-    /// <summary>Извлекает текст только по ключу задачи и ID списания из текущего снимка.</summary>
-    public async Task<ServiceResult<string>> CommentAsync(ClaimsPrincipal user, string key, string id, CancellationToken ct)
-    {
-        if (!Dashboard.IsAdmin(user))
-        {
-            return ServiceResult<string>.Fail(ServiceError.Unauthorized);
-        }
-
-        string? value = await store.CommentAsync(source.Site, key, id, ct);
-        if (value is null)
-        {
-            return ServiceResult<string>.Fail(ServiceError.MissingEntry);
-        }
-
-        return ServiceResult<string>.Success(value);
-    }
-
     /// <summary>Внешний адрес получен при импорте или чтении открытого обсуждения.</summary>
     public async Task<Avatar?> AvatarAsync(ClaimsPrincipal user, string id, CancellationToken ct)
     {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaults, selectRows } from "../../artifacts/frontend/state/report.js";
-import { directory, visiblePeople, catalogs } from "../../artifacts/frontend/state/catalog.js";
+import { directory, typeSelection, visiblePeople, catalogs } from "../../artifacts/frontend/state/catalog.js";
 import { changedPage } from "../../artifacts/frontend/state/comment.js";
 import { preferences } from "../../artifacts/frontend/state/preferences.js";
 import { appliedPeriod, trendHeight } from "../../artifacts/frontend/state/range.js";
@@ -18,6 +18,28 @@ test("одноимённые типы выбираются раздельно п
     assert.notEqual(choices[0][1], choices[1][1]);
     const filters = { ...defaults(), mode: "done", values: { type: choices.find(item => item[2] === "11")[0] } };
     assert.deepEqual(selectRows(issues, range, filters).map(row => row.issue.key), ["P-2"]);
+});
+
+test("объединение одноимённых типов учитывает все ID и строки без ID только в фильтре", () => {
+    const source = [...issues, { ...issue, key: "P-3", typeId: null },
+        { ...issue, key: "P-4", typeId: "20", type: "Task review" }];
+    const report = { issues: source, projects: [] };
+    const separate = directory(report);
+    const grouped = directory(report, true);
+    assert.deepEqual(grouped.choices.type.map(item => item[1]), ["Task", "Task review"]);
+    assert.equal(grouped.types.size, 4);
+    assert.equal(catalogs(report, grouped).find(item => item.title === "Типы задач").items().length, 4);
+    const group = typeSelection(grouped, "id:11");
+    const filters = { ...defaults(), mode: "done", values: { type: group } };
+    assert.deepEqual(selectRows(source, range, filters).map(row => row.issue.key), ["P-1", "P-2", "P-3"]);
+    assert.equal(typeSelection(separate, group, "id:11"), "id:11");
+    assert.equal(typeSelection(separate, group, "id:20"), undefined);
+    assert.equal(typeSelection(grouped, "id:20"), "id:20");
+    assert.equal(typeSelection(directory({ issues: [issue] }, true), group), "id:10");
+    assert.equal(typeSelection(directory({ issues: [] }, true), group), undefined);
+    assert.equal(preferences(null).mergeTypes, false);
+    assert.equal(preferences('{"mergeTypes":"false"}').mergeTypes, false);
+    assert.equal(preferences('{"mergeTypes":true}').mergeTypes, true);
 });
 
 test("нулевые списания не рисуются, малые положительные значения различимы", () => {

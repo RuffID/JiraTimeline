@@ -136,3 +136,30 @@ export function installDom(t: TestContext) {
     for (const [name, value] of Object.entries(globals)) replaceGlobal(t, name, value);
     return { field, document, window, redirects, timers, saved };
 }
+
+export function installTypeFilter(t: TestContext, id: "type" | "insight-type") {
+    const { document, field, saved } = installDom(t);
+    replaceGlobal(t, "innerHeight", 600);
+    replaceGlobal(t, "innerWidth", 900);
+    replaceGlobal(t, "HTMLElement", class { showPopover() {} });
+    const select = field(id);
+    select.id = id;
+    select.name = "Тип";
+    Object.defineProperty(select, "selectedOptions", { get: () => select.options.filter(item => item.value === select.value) });
+    let trigger, popup;
+    select.after = (...nodes) => { [trigger, popup] = nodes; };
+    select.addEventListener("change", () => select.onchange());
+    const find = document.querySelectorAll.bind(document);
+    const target = id === "type" ? "[data-app] select" : "[data-insight-type]";
+    t.mock.method(document, "querySelectorAll", selector => selector.includes(target) ? [select] : find(selector));
+    function showTypes() {
+        const [, search, merge, list] = popup.children;
+        popup.matches = () => popup.open;
+        popup.hidePopover = () => { popup.open = false; };
+        list.querySelector = () => null;
+        popup.open = true;
+        popup.dispatchEvent(new Event("toggle"));
+        return { trigger, popup, search, merge, list };
+    }
+    return { field, saved, select, showTypes };
+}

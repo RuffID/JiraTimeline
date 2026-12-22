@@ -7,13 +7,13 @@ import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
 import { preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
-import { catalogs, directory, visiblePeople } from "../state/catalog.js";
+import { catalogs, directory, typeSelection, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
 import { layoutKey } from "../state/columns.js";
 import { resizeColumns } from "../ui/columns.js";
 import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
-import { bindChoices, refreshChoices } from "../ui/choices.js";
+import { bindChoices, bindTypeMode, refreshChoices } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
 import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
@@ -31,6 +31,7 @@ let drill = "";
 let overviewPage = 0;
 let taskOrders: HTMLOptionElement[];
 let showingProjects = false;
+let separateType: string | undefined;
 
 function persist() {
     try { localStorage.setItem(storageKey, JSON.stringify(prefs)); }
@@ -49,7 +50,8 @@ export function setReport(data: Report) {
     const breakdown = el<HTMLDialogElement>("insights");
     if (changed) el("change").hidden = true;
     report = data;
-    const lookup = directory(data);
+    const lookup = directory(data, prefs.mergeTypes);
+    filters.values.type = typeSelection(lookup, filters.values.type, separateType);
     showCatalogs(catalogs(data, lookup), data.version, lookup.users);
     let choices = lookup;
     if (prefs.hideInactive) {
@@ -87,6 +89,12 @@ function showInsights(kind: string) {
         el("filters").setAttribute("aria-expanded", "true");
         restoreControls();
         render(true);
+    }, {
+        merged: prefs.mergeInsightTypes ?? prefs.mergeTypes,
+        save(merged) {
+            prefs.mergeInsightTypes = merged;
+            persist();
+        }
     });
 }
 
@@ -258,6 +266,16 @@ export function bindDashboard(reload: () => void, unauthorized: () => void) {
     bindFilters(reload);
     bindCalendar(() => range, next => { range = next; page = 0; reload(); });
     bindHints();
+    bindTypeMode(el<HTMLSelectElement>("type"), {
+        get merged() { return prefs.mergeTypes; },
+        toggle() {
+            if (!prefs.mergeTypes) separateType = filters.values.type;
+            prefs.mergeTypes = !prefs.mergeTypes;
+            page = 0;
+            if (report) setReport(report);
+            else persist();
+        }
+    });
     bindChoices();
     bindCatalogs(async (kind, search, offset, version) => {
         try {

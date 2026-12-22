@@ -7,6 +7,7 @@ export interface IssueComment {
     text: string;
 }
 export interface CommentPage { start: number; total: number; comments: IssueComment[] }
+export interface CachedComment<T> { value: T; loadedAt: string }
 
 export interface Entry {
     id: string;

@@ -48,6 +48,7 @@ public class RegistrationTests
         Assert.IsType<SyncService>(services.GetRequiredService<SyncService>());
         Assert.IsType<ScheduleStore>(services.GetRequiredService<IScheduleStore>());
         Assert.IsType<DetailStore>(services.GetRequiredService<IDetailStore>());
+        Assert.IsType<CommentCache>(services.GetRequiredService<ICommentCache>());
         Assert.False(services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently);
         Assert.Collection(workers.Where(worker => worker.GetType().Assembly == typeof(SiteRegistration).Assembly),
             item => Assert.IsType<DatabaseInitializationHostedService>(item),

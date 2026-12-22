@@ -40,13 +40,23 @@ export function typeKey(issue: Pick<Issue, "typeId" | "type">): string {
     return issue.typeId ? "id:" + issue.typeId : "name:" + issue.type;
 }
 
+/** Группа по названию отличается от отдельного типа без ID. */
+export function typeGroup(name: string): string {
+    return "group:" + name;
+}
+
+export function matchesType(issue: Pick<Issue, "typeId" | "type">, selected?: string): boolean {
+    return !selected || typeKey(issue) === selected || typeGroup(issue.type) === selected;
+}
+
 export function selectRows(issues: Issue[], range: Period, filters: Filters): Row[] {
     const rows: Row[] = [];
     const query = filters.text.trim().toLowerCase();
     const f = filters.values;
     for (const issue of issues) {
         if (query && !(issue.key + " " + issue.summary).toLowerCase().includes(query)) continue;
-        if (f.project && issue.project !== f.project || f.type && typeKey(issue) !== f.type) continue;
+        if (f.project && issue.project !== f.project) continue;
+        if (!matchesType(issue, f.type)) continue;
         if (f.assignee && (issue.assigneeId || "-") !== f.assignee) continue;
         if (f.priority && issue.priority !== f.priority || f.status && issue.status !== f.status) continue;
         if (filters.mode === "done" && !inside(range, issue.resolved)) continue;

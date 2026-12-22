@@ -50,7 +50,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
             await db.ReadAsync<IScheduleStore, DailySchedule>(store => store.ReadAsync(_ct)));
     }
 
-    /// <summary>Восстановление требует актуальной версии и возвращает в том числе приватный текст.</summary>
+    /// <summary>Восстановление требует актуальной версии и не заменяет кэш комментариев.</summary>
     [Fact]
     public async Task RestoreRequiresCurrentVersionAndPreservesDetails()
     {
@@ -61,6 +61,9 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         await db.InitializeAsync(SITE);
         await db.RunAsync<IReportPublisher>(store => store.ReplaceAsync(original, [], _ct));
         Guid first = await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct));
+        CommentKey key = new(SITE, "key:DEV-1", "11", 0, false);
+        CachedComment<string> viewed = new("opened", db.Now);
+        await db.RunAsync<ICommentCache>(store => store.SaveAsync(key, viewed, null, _ct));
 
         // Act
         Report empty = new(SITE, db.Now.AddDays(1), [], []);
@@ -71,6 +74,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.False(stale);
         Report current = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
         Assert.Empty(current.Issues);
+        Assert.Null(await db.ReadAsync<ICommentCache, string?>(store => store.ResolveAsync(SITE, "DEV-1", "11", _ct)));
         Assert.Equal(original.Updated, current.PreviousUpdated);
         Assert.Contains("30%", current.Warning);
         Assert.NotEqual(first, current.Version);
@@ -88,8 +92,10 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.Equal(original.Projects, result.Projects);
         TimeEntry log = Assert.Single(Assert.Single(result.Issues).Entries);
         Assert.Null(log.Comment);
-        Assert.Equal("private", await db.ReadAsync<IDetailStore, string?>(store =>
-            store.CommentAsync(SITE, "DEV-1", "11", _ct)));
+        Assert.Equal(key.IssueId, await db.ReadAsync<ICommentCache, string?>(store =>
+            store.ResolveAsync(SITE, "DEV-1", "11", _ct)));
+        Assert.Equal(viewed, await db.ReadAsync<ICommentCache, CachedComment<string>?>(store =>
+            store.FindAsync<string>(key, _ct)));
     }
 
     /// <summary>Ошибка ограничения PostgreSQL откатывает замену данных, версии и отметки расписания.</summary>
@@ -290,7 +296,7 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
 
     /// <summary>Справочники фильтруют задачи, списания и пользователей, сохраняя общее число совпадений.</summary>
     [Fact]
-    public async Task SearchesCatalogAndGuardsCommentUpdates()
+    public async Task SearchesCatalogAndVerifiesIssueDetails()
     {
         // Arrange
         await using TimelineDatabase db = new(fixture);
@@ -325,22 +331,6 @@ public class PublicationTests(PostgresFixture fixture) : IClassFixture<PostgresF
         Assert.True(await db.ReadAsync<IDetailStore, bool>(store => store.HasIssueAsync(SITE, "DEV-1", _ct)));
         Assert.True(await db.ReadAsync<IDetailStore, bool>(store => store.HasTypeAsync(SITE, "7", _ct)));
         Assert.Equal("7", await db.ReadAsync<IDetailStore, string?>(store => store.ProjectIdAsync(SITE, "DEV", _ct)));
-
-        // Act
-        bool foreign = await db.ReadAsync<IDetailStore, bool>(store =>
-            store.UpdateCommentAsync("other", "DEV-1", "11", "private", "foreign", _ct));
-        bool changed = await db.ReadAsync<IDetailStore, bool>(store =>
-            store.UpdateCommentAsync(SITE, "DEV-1", "11", "private", "updated", _ct));
-        bool stale = await db.ReadAsync<IDetailStore, bool>(store =>
-            store.UpdateCommentAsync(SITE, "DEV-1", "11", "private", "late", _ct));
-
-        // Assert
-        Assert.False(foreign);
-        Assert.True(changed);
-        Assert.False(stale);
-        Assert.Equal("updated", await db.ReadAsync<IDetailStore, string?>(store =>
-            store.CommentAsync(SITE, "DEV-1", "11", _ct)));
-        Assert.Equal(report.Updated, (await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct))).Updated);
     }
 
     /// <summary>Одинаковые ID не смешивают картинки, удаление проекта не очищает значок типа.</summary>

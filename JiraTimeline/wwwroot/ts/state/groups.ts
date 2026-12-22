@@ -1,5 +1,5 @@
 import type { Entry, JiraProject } from "../api/models.js";
-import type { Row } from "./report.js";
+import { matchesType, type Row } from "./report.js";
 
 export type ProjectOrder = "spent" | "key" | "name" | "issues" | "authors";
 export interface ProjectGroup {
@@ -13,8 +13,8 @@ export interface ProjectGroup {
 export interface Author { id: string; name: string; spent: number; issues: number }
 
 /** Выбор в расшифровке не меняет порядок строк основного отчёта. */
-export function insightRows(rows: Row[], project: string, descending: boolean) {
-    return rows.filter(row => !project || row.issue.project === project)
+export function insightRows(rows: Row[], project: string, descending: boolean, type?: string) {
+    return rows.filter(row => (!project || row.issue.project === project) && matchesType(row.issue, type))
         .sort((a, b) => (a.spent - b.spent) * (descending ? -1 : 1));
 }
 

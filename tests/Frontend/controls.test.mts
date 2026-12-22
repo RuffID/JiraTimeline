@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ElementStub, installDom, replaceGlobal } from "./dom.mts";
+import { ElementStub, installDom, installTypeFilter, replaceGlobal } from "./dom.mts";
 import { bindCatalogs, showCatalogs } from "../../artifacts/frontend/ui/catalog.js";
 import { bindCalendar } from "../../artifacts/frontend/ui/calendar.js";
 import { bindChoices, refreshChoices } from "../../artifacts/frontend/ui/choices.js";
@@ -167,6 +167,62 @@ test("поиск вариантов пропускает отключённые 
     assert.equal(changed.mock.callCount(), 1);
     assert.equal(popup.open, false);
     assert.equal(document.activeElement, trigger);
+});
+
+test("кнопка под поиском типа объединяет все совпадения и возвращает прежний выбор", async t => {
+    const { field, saved, select, showTypes } = installTypeFilter(t, "type");
+    const { bindDashboard, setReport } = await import("../../artifacts/frontend/pages/dashboard.js");
+    const { preferences, storageKey } = await import("../../artifacts/frontend/state/preferences.js");
+    saved.set(storageKey, JSON.stringify({ board: false, filters: { mode: "done", values: { type: "id:2" } } }));
+    const reload = t.mock.fn();
+    bindDashboard(reload, t.mock.fn());
+    const date = new Date().toISOString();
+    const issues = ["Задача", "Задача", "Ошибка", "Ошибка"].map((type, i) => ({
+        type, typeId: String(i + 1), key: "P-" + i, status: "Done", priority: "High", summary: "Test",
+        project: "P", created: date, resolved: date, entries: [], assigneeId: "", assignee: ""
+    }));
+    const report = { issues, updated: date, version: "v1", projects: [],
+        index: { labels: issues, participants: [], tasks: 4, entries: 0, users: 0 } };
+    setReport(report);
+    assert.equal(field("issues").textContent, "1");
+    const { trigger, popup, search, merge, list } = showTypes();
+    search.value = "задач";
+    search.oninput();
+    assert.equal(list.children.length, 2);
+    assert.equal(merge.textContent, "Объединить по названию");
+    merge.focus();
+    popup.onkeydown({ key: "Enter" });
+    assert.equal(popup.open, true);
+    merge.click();
+    assert.equal(merge.textContent, "Разделить по ID");
+    assert.equal(search.value, "задач");
+    assert.equal(popup.open, true);
+    assert.equal(list.children.length, 1);
+    assert.equal(trigger.title, "Задача");
+    assert.equal(field("issues").textContent, "2");
+    assert.equal(JSON.parse(saved.get(storageKey)).mergeTypes, true);
+    search.value = "";
+    search.oninput();
+    assert.deepEqual(list.children.map(row => row.textContent), ["Все", "Задача", "Ошибка"]);
+    merge.click();
+    assert.equal(select.value, "id:2");
+    assert.equal(field("issues").textContent, "1");
+    assert.equal(list.children.length, 5);
+    merge.click();
+    list.children[2].click();
+    assert.equal(popup.open, false);
+    assert.equal(trigger.title, "Ошибка");
+    assert.equal(field("issues").textContent, "2");
+    const restored = preferences(saved.get(storageKey));
+    assert.equal(restored.mergeTypes, true);
+    assert.equal(restored.filters.values.type, select.value);
+    const extra = { ...issues[2], key: "P-5", typeId: "5" };
+    const expanded = [...issues, extra];
+    setReport({ ...report, issues: expanded, version: "v2", index: { ...report.index, labels: expanded, tasks: 5 } });
+    assert.equal(field("issues").textContent, "3");
+    assert.equal(trigger.title, "Ошибка");
+    assert.equal(select.options.length, 3);
+    assert.equal(reload.mock.callCount(), 0);
 });
 
 test("меню расположения запоминает выбор, Escape сначала закрывает меню", t => {

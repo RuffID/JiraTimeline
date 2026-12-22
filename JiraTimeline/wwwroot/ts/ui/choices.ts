@@ -1,12 +1,30 @@
 import { node } from "../shared/dom.js";
+import type { Choice } from "../state/catalog.js";
 import { addProjectIcon, addTypeIcon, avatar, priorityTone, statusTone } from "./identity.js";
 
 const controls = new Map<HTMLSelectElement, HTMLButtonElement>();
 const displayed = new WeakMap<HTMLButtonElement, HTMLOptionElement>();
+type TypeMode = { readonly merged: boolean; toggle(): void };
+const typeModes = new WeakMap<HTMLSelectElement, TypeMode>();
+
+/** У таблицы и расшифровки разные выборки и независимое переключение одноимённых типов. */
+export function bindTypeMode(select: HTMLSelectElement, mode: TypeMode) {
+    typeModes.set(select, mode);
+}
+
+export function choiceOption([id, name, hint]: Choice) {
+    const option = new Option(name, id);
+    if (hint) option.dataset.hint = hint;
+    return option;
+}
+
+function isType(field: string) {
+    return field === "type" || field === "insight-type";
+}
 
 function decorate(button: HTMLButtonElement, field: string, option: HTMLOptionElement) {
     const hint = option.dataset.hint;
-    if (field === "type") addTypeIcon(button, hint ?? null, option.text);
+    if (isType(field)) addTypeIcon(button, hint ?? null, option.text);
     if (field === "project" || field === "insight-project") addProjectIcon(button, option.value, option.text);
     if (field === "status") statusTone(button, hint);
     if (field === "priority") {
@@ -21,7 +39,7 @@ function decorate(button: HTMLButtonElement, field: string, option: HTMLOptionEl
 /** Select хранит значение и набор вариантов. Оформление заменяем только при поддержке popover. */
 export function bindChoices() {
     if (!("showPopover" in HTMLElement.prototype)) return;
-    for (const select of document.querySelectorAll<HTMLSelectElement>("[data-app] select, [data-insight-project]")) {
+    for (const select of document.querySelectorAll<HTMLSelectElement>("[data-app] select, [data-insight-type], [data-insight-project]")) {
         const calendar = select.id === "month" || select.id === "year";
         const label = select.labels?.[0];
         const name = label?.textContent?.trim() || select.name;
@@ -44,7 +62,25 @@ export function bindChoices() {
         const caption = node("label", "visually-hidden", "Поиск · " + name);
         caption.htmlFor = search.id;
         const list = node("div", "choice-list");
-        popup.append(caption, search, list);
+        popup.append(caption, search);
+        if (isType(select.id)) {
+            const merge = node("button", "control");
+            merge.type = "button";
+            const updateLabel = () => {
+                merge.textContent = typeModes.get(select)?.merged ? "Разделить по ID" : "Объединить по названию";
+            };
+            popup.addEventListener("toggle", updateLabel);
+            merge.onclick = () => {
+                const mode = typeModes.get(select);
+                if (!mode) throw new Error("Не настроена группировка типов для " + select.id);
+                mode.toggle();
+                updateLabel();
+                populate();
+                place();
+            };
+            popup.append(merge);
+        }
+        popup.append(list);
         select.hidden = true;
         select.after(trigger, popup);
         if (label) label.htmlFor = trigger.id;
@@ -102,7 +138,7 @@ export function bindChoices() {
         popup.onkeydown = event => {
             const items = Array.from(list.querySelectorAll("button"));
             const index = items.findIndex(item => item === document.activeElement);
-            if (event.key === "Enter" && index < 0) items[0]?.click();
+            if (event.key === "Enter" && document.activeElement === search) items[0]?.click();
             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
             event.preventDefault();
             const next = index + (event.key === "ArrowDown" ? 1 : -1);

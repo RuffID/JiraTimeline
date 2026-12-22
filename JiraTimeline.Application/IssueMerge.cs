@@ -63,7 +63,8 @@ internal static class IssueMerge
         }
 
         Dictionary<string, TimeEntry> original = saved.Entries.ToDictionary(entry => entry.Id);
-        return merged.Entries.All(entry =>
-            original.GetValueOrDefault(entry.Id) == (entry with { AvatarUrl = null, AuthorAccountType = null }));
+        return merged.Entries.All(entry => original.TryGetValue(entry.Id, out TimeEntry? prior)
+            && prior.Started == entry.Started && prior.Seconds == entry.Seconds
+            && prior.AuthorId == entry.AuthorId && prior.Author == entry.Author);
     }
 }

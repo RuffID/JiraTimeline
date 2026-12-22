@@ -46,7 +46,7 @@ public class ReportStore(
             .Select(issue => new Issue(issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
                 issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
                 issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
-                    entry.AuthorId, entry.Author, entry.Comment, null, null)).ToList(),
+                    entry.AuthorId, entry.Author, null, null, null)).ToList(),
                 issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null) { JiraId = issue.JiraId })
             .ToListAsync(ct);
     }

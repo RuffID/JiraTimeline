@@ -6,11 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
-/// <summary>Читает один комментарий или один аватар по требованию.</summary>
+/// <summary>Проверяет владельцев изображений и хранит аватары.</summary>
 public class DetailStore(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
-    IContextQueryRepository<EntryRow, TimelineContext> entries,
     IContextQueryRepository<AvatarRow, TimelineContext> avatars) : IDetailStore
 {
     /// <inheritdoc />
@@ -36,27 +35,6 @@ public class DetailStore(
             .Where(project => project.Key == key)
             .Select(project => project.Id)
             .SingleOrDefaultAsync(ct);
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> UpdateCommentAsync(string site, string key, string id, string previous, string text, CancellationToken ct)
-    {
-        IQueryable<ImportRow> reports = imports.Query(asNoTracking: true);
-        int changed = await entries.Query()
-            .Where(entry => entry.Id == id && EF.Property<string>(entry, "IssueKey") == key
-                && (entry.Comment ?? "") == previous && reports.Any(report => report.Site == site))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(entry => entry.Comment, text), ct);
-        return changed == 1;
-    }
-
-    /// <inheritdoc />
-    public async Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
-    {
-        return await imports.Query(asNoTracking: true)
-            .Where(report => report.Site == site)
-            .SelectMany(report => report.Issues).Where(issue => issue.Key == key)
-            .SelectMany(issue => issue.Entries).Where(entry => entry.Id == id)
-            .Select(entry => entry.Comment ?? "").SingleOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />

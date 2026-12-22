@@ -60,6 +60,35 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.ToTable("AuthorAvatars", (string)null);
                 });
 
+            modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.CommentRow", b =>
+                {
+                    b.Property<string>("Site")
+                        .HasColumnType("text");
+
+                    b.Property<string>("IssueId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("WorklogId")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Start")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Descending")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTimeOffset>("LoadedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Site", "IssueId", "WorklogId", "Start", "Descending");
+
+                    b.ToTable("ViewedComments", (string)null);
+                });
+
             modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.EntryRow", b =>
                 {
                     b.Property<string>("Id")

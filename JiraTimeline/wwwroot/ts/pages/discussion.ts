@@ -1,4 +1,4 @@
-import type { CommentPage } from "../api/models.js";
+import type { CachedComment, CommentPage } from "../api/models.js";
 import { changedPage } from "../state/comment.js";
 import { el, node } from "../shared/dom.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
@@ -6,10 +6,19 @@ import { taskDate } from "../state/task.js";
 import { commentText } from "../ui/comment.js";
 import { personLabel } from "../ui/identity.js";
 
-let refreshNote: (() => boolean) | undefined;
-let refreshComments: (() => void) | undefined;
+function readComment<T>(handler: "Comment" | "Comments", query: Record<string, string>, refresh: boolean, token: () => string) {
+    if (!refresh) return sendJsonRequest<CachedComment<T>>(handler, undefined, undefined, query);
+    const form = new FormData();
+    for (const [name, value] of Object.entries(query)) form.set(name, value);
+    return sendJsonRequest<CachedComment<T>>("Refresh" + handler, token(), form);
+}
 
-/** Повторно читаем открытые детали только для оставшейся в снимке задачи. */
+function noteHeader(button: HTMLButtonElement) {
+    el("note-source").textContent = button.dataset.issue + " · " + button.dataset.source;
+    el("note-amount").textContent = button.dataset.amount ?? "";
+}
+
+/** Смена отчёта проверяет доступность и обновляет заголовок без новых запросов комментариев. */
 export function refreshDiscussion(available: boolean) {
     const discussion = el<HTMLDialogElement>("discussion");
     const note = el<HTMLDialogElement>("note");
@@ -20,8 +29,12 @@ export function refreshDiscussion(available: boolean) {
         if (note.open) note.close();
         return false;
     }
-    if (discussion.open) refreshComments?.();
-    return note.open && !!refreshNote?.();
+    if (!note.open) return false;
+    const button = Array.from(el("details").querySelectorAll<HTMLButtonElement>("[data-log]"))
+        .find(item => item.dataset.log === note.dataset.currentLog);
+    if (button) noteHeader(button);
+    else note.close();
+    return !button;
 }
 
 function renderPage(page: CommentPage, key: string) {
@@ -42,61 +55,51 @@ function renderPage(page: CommentPage, key: string) {
     el("discussion-scroll").scrollTop = 0;
 }
 
-/** Запрос в Jira не зависит от того, успел ли пользователь закрыть карточку списания.
- * Номер открытия защищает новый диалог от запоздалого ответа предыдущего. */
+/** Номер открытия защищает новый диалог от запоздалого ответа предыдущего. */
 function bindWorklog(token: () => string, unauthorized: () => void) {
     const note = el<HTMLDialogElement>("note");
     const content = el("note-text");
     const status = el("note-state");
+    const loaded = el("note-loaded");
+    const update = el<HTMLButtonElement>("note-refresh");
     let request = 0;
     el("details").onclick = event => {
         if (!(event.target instanceof Element)) return;
         const button = event.target.closest<HTMLButtonElement>("[data-log]");
-        if (button) void showNote(button);
-    };
-    refreshNote = () => {
-        const button = Array.from(el("details").querySelectorAll<HTMLButtonElement>("[data-log]"))
-            .find(item => item.dataset.log === note.dataset.currentLog);
-        if (button) void showNote(button);
-        else note.close();
-        return !button;
-    };
-    async function showNote(button: HTMLButtonElement) {
-        const key = button.dataset.issue;
-        const id = button.dataset.log;
-        if (!key || !id) return;
-        const sequence = ++request;
-        const active = () => sequence === request && note.open;
-        el("note-source").textContent = key + " · " + button.dataset.source;
-        el("note-amount").textContent = button.dataset.amount ?? "";
-        content.textContent = "Загрузка…";
-        status.textContent = "";
+        const key = button?.dataset.issue;
+        const id = button?.dataset.log;
+        if (!button || !key || !id) return;
+        noteHeader(button);
         note.dataset.currentLog = id;
+        content.textContent = "Загрузка…";
+        loaded.textContent = "";
         if (!note.open) note.showModal();
         note.scrollTop = 0;
+        update.onclick = () => show(key, id, true);
+        void show(key, id, false);
+    };
+
+    async function show(key: string, id: string, refresh: boolean) {
+        const sequence = ++request;
+        const active = () => sequence === request && note.open;
+        update.disabled = true;
+        status.textContent = refresh ? "Обновление…" : "";
         try {
-            const cached = await sendJsonRequest<string>("Comment", undefined, undefined, { key, id });
-            if (active()) {
-                commentText(content, key, cached || "В сохранённой записи нет комментария.");
-                status.textContent = "Проверяем в Jira…";
-            }
-        } catch (reason) {
-            if (reason instanceof RequestError && reason.status === 401) return unauthorized();
-            if (active()) content.textContent = reason instanceof Error ? reason.message : "Ошибка чтения.";
-            return;
-        }
-        if (!active()) return;
-        const form = new FormData();
-        form.set("key", key);
-        form.set("id", id);
-        try {
-            const current = await sendJsonRequest<string>("RefreshComment", token(), form);
+            const result = await readComment<string>("Comment", { key, id }, refresh, token);
             if (!active()) return;
-            commentText(content, key, current || "У этого списания нет комментария.");
-            status.textContent = "Проверено в Jira";
+            commentText(content, key, result.value || "У этого списания нет комментария.");
+            loaded.textContent = "Получено из Jira · " + taskDate(result.loadedAt, "short");
+            status.textContent = "";
         } catch (reason) {
+            if (!active()) return;
             if (reason instanceof RequestError && reason.status === 401) return unauthorized();
-            if (active()) status.textContent = "Не удалось обновить. Показаны сохранённые данные.";
+            if (loaded.textContent) status.textContent = "Не удалось обновить. Показаны сохранённые данные.";
+            else {
+                status.textContent = "";
+                content.textContent = reason instanceof Error ? reason.message : "Ошибка чтения.";
+            }
+        } finally {
+            if (active()) update.disabled = false;
         }
     }
 }
@@ -145,6 +148,8 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     const next = el<HTMLButtonElement>("later");
     const retry = el("retry");
     const status = el("discussion-status");
+    const loaded = el("discussion-loaded");
+    const update = el<HTMLButtonElement>("discussion-refresh");
     const history: number[] = [];
     const pages: string[][] = [];
     let expected: number | undefined;
@@ -153,27 +158,40 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     let request = 0;
     let key = "";
 
-    async function show(start: number, index: number) {
+    async function show(start: number, index: number, refresh = false) {
         const sequence = ++request;
-        previous.disabled = next.disabled = true;
+        const keep = refresh && !!loaded.textContent;
+        const hadNext = !next.disabled;
+        previous.disabled = next.disabled = update.disabled = true;
+        if (!keep) {
+            el("comments").replaceChildren();
+            loaded.textContent = "";
+        }
         retry.hidden = true;
-        status.textContent = "Загрузка из Jira…";
+        status.textContent = refresh ? "Обновление…" : "Загрузка…";
         try {
-            const page = await sendJsonRequest<CommentPage>("Comments", undefined, undefined,
-                { key, start: String(start), descending: String(descending) });
+            const result = await readComment<CommentPage>("Comments",
+                { key, start: String(start), descending: String(descending) }, refresh, token);
             if (sequence !== request || !dialog.open) return;
+            const page = result.value;
+            if (refresh) {
+                if (index === 0) resetPages();
+                else pages.length = history.length = index;
+            }
             const ids = page.comments.map(item => item.id);
             if (changedPage(pages, index, ids, page.total, expected)) {
                 el("comments").replaceChildren();
-                status.textContent = "Обсуждение изменилось. Нажмите «Повторить», чтобы начать с первой страницы.";
+                loaded.textContent = "";
+                status.textContent = "Обсуждение изменилось. Обновите эту страницу или нажмите «Повторить» для загрузки первой из Jira.";
                 retry.hidden = false;
-                retry.onclick = firstPage;
+                retry.onclick = () => show(0, 0, true);
                 return;
             }
             expected = page.total;
             pages[index] = ids;
             history[index] = start;
             renderPage(page, key);
+            loaded.textContent = "Получено из Jira · " + taskDate(result.loadedAt, "short");
             const end = start + page.comments.length;
             status.textContent = page.comments.length ? (start + 1) + "–" + end + " из " + page.total
                 : index ? "Список изменился. Вернитесь назад." : "Комментариев пока нет";
@@ -184,25 +202,38 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
         } catch (reason) {
             if (sequence !== request || !dialog.open) return;
             if (reason instanceof RequestError && reason.status === 401) return unauthorized();
+            if (keep) {
+                status.textContent = "Не удалось обновить. Показаны сохранённые данные.";
+                previous.disabled = index === 0;
+                next.disabled = !hadNext;
+                return;
+            }
             status.textContent = reason instanceof Error ? reason.message : "Ошибка чтения.";
             retry.hidden = false;
-            retry.onclick = () => show(start, index);
+            retry.onclick = () => show(start, index, refresh);
             previous.disabled = index === 0;
             previous.onclick = () => show(history[index - 1], index - 1);
+        } finally {
+            if (sequence === request && dialog.open) {
+                update.disabled = false;
+                update.onclick = () => show(start, index, true);
+            }
         }
     }
 
-    function firstPage() {
+    function resetPages() {
         history.length = pages.length = 0;
         expected = undefined;
-        el("comments").replaceChildren();
+    }
+
+    function firstPage() {
+        resetPages();
         el("comment-order").setAttribute("aria-sort", descending ? "descending" : "ascending");
         sort.textContent = descending ? "Дата ↓" : "Дата ↑";
         sort.title = descending ? "Сначала старые" : "Сначала новые";
         void show(0, 0);
     }
 
-    refreshComments = firstPage;
     sort.onclick = () => {
         descending = !descending;
         firstPage();

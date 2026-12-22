@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace JiraTimeline.Infrastructure.Storage.Rows;
 
 /// <summary>Затраты одного автора, привязанные к задаче.</summary>
@@ -8,5 +10,7 @@ public class EntryRow
     public required int Seconds { get; init; }
     public required string AuthorId { get; init; }
     public required string Author { get; init; }
+    // Старое поле остаётся в БД для совместимости. В архив и кэш его содержимое не переносим.
+    [JsonIgnore]
     public string? Comment { get; init; }
 }

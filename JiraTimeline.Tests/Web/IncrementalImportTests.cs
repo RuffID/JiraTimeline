@@ -75,7 +75,8 @@ public class IncrementalImportTests
         Assert.Equal(["NEW-1", "P-3"], batch.Report.Issues.Select(issue => issue.Key));
         Assert.Empty(batch.Report.Issues[1].Entries);
         Assert.Equal(["11", "44"], batch.Report.Issues[0].Entries.Select(entry => entry.Id).Order());
-        Assert.Equal("changed", batch.Report.Issues[0].Entries.Single(entry => entry.Id == "11").Comment);
+        Assert.Null(batch.Report.Issues[0].Entries.Single(entry => entry.Id == "11").Comment);
+        Assert.Equal(0, setup.Details.Writes);
         Assert.Equal(Now, batch.Checkpoint?.Started);
         Assert.Equal(Now.AddHours(-1), batch.ExpectedStart);
     }

@@ -5,6 +5,7 @@ import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { buckets, extent, facets, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
+import { choiceOption } from "./choices.js";
 import { caption, ticks, trendHeight, trendLabels, type Period, type Tick } from "../state/range.js";
 
 let trendResize: ResizeObserver | undefined;
@@ -128,11 +129,7 @@ export function table(rows: Row[], filters: Filters) {
 export function options(data: Directory, projects: JiraProject[] | null, filters: Filters) {
     for (const key of facets) {
         const select = el<HTMLSelectElement>(key);
-        const items = data.choices[key].map(([id, name, hint]) => {
-            const option = new Option(name, id);
-            if (hint) option.dataset.hint = hint;
-            return option;
-        });
+        const items = data.choices[key].map(choiceOption);
         select.disabled = key === "project" && projects === null;
         select.replaceChildren(new Option(select.disabled ? "Нет справочника" : "Все", ""), ...items);
         let selected = filters.values[key];

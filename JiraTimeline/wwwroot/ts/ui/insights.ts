@@ -1,10 +1,11 @@
 import type { JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { authors, groupProjects, insightRows } from "../state/groups.js";
+import { typeDirectory, typeSelection } from "../state/catalog.js";
 import type { Row } from "../state/report.js";
 import { badge } from "./views.js";
 import { addProjectIcon, addTypeIcon, avatar } from "./identity.js";
-import { refreshChoices } from "./choices.js";
+import { bindTypeMode, choiceOption, refreshChoices } from "./choices.js";
 
 function line(title: string, detail: string, value: string, share?: number) {
     const button = node("button", "breakdown");
@@ -51,26 +52,61 @@ function ranking(rows: Row[], select: (id: string) => void) {
     return [controls, list];
 }
 
+type InsightTypeMode = { merged: boolean; save(value: boolean): void };
+
+/** Список типов строится по всем строкам окна до фильтрации по проекту и разбиения на страницы. */
+function bindTaskTypes(select: HTMLSelectElement, rows: Row[], mode: InsightTypeMode,
+    draw: () => void, keep: boolean) {
+    const labels = rows.map(row => row.issue);
+    let separate: string | undefined;
+    function populate(selected: string) {
+        const data = typeDirectory(labels, mode.merged);
+        const value = typeSelection(data, selected, separate);
+        select.replaceChildren(new Option("Все типы", ""), ...data.choices.type.map(choiceOption));
+        select.value = value && data.choices.type.some(([key]) => key === value) ? value : "";
+    }
+    populate(keep ? select.value : "");
+    select.onchange = draw;
+    bindTypeMode(select, {
+        get merged() { return mode.merged; },
+        toggle() {
+            if (!mode.merged) separate = select.value;
+            mode.merged = !mode.merged;
+            mode.save(mode.merged);
+            populate(select.value);
+            draw();
+        }
+    });
+}
+
 export function insights(kind: string, rows: Row[], projects: JiraProject[] | null, scope: string,
-    open: (row: Row) => void, narrow: (field: "project" | "author", value: string) => void) {
+    open: (row: Row) => void, narrow: (field: "project" | "author", value: string) => void,
+    typeMode: InsightTypeMode) {
     const dialog = el<HTMLDialogElement>("insights");
     const title = el("insights-title");
     const content = el("insights-content");
     const list = node("div", "breakdown-list");
+    const empty = node("p", "muted", "Нет данных для выбранных условий.");
     content.replaceChildren(list);
     el("insights-scope").textContent = scope;
     el("insight-controls").hidden = kind === "people";
+    el("insight-type-field").hidden = kind !== "issues";
     if (kind === "people") {
         title.textContent = "Рейтинг авторов";
         if (rows.some(row => row.logs.length)) {
             content.replaceChildren(...ranking(rows, id => { dialog.close(); narrow("author", id); }));
-        }
+        } else list.append(empty);
     } else {
+        const keep = dialog.open && dialog.dataset.kind === kind;
         const project = el<HTMLSelectElement>("insight-project");
+        const previousProject = keep ? project.value : "";
         project.replaceChildren(new Option("Все проекты", ""));
         for (const group of groupProjects(rows, projects, "key", false)) {
             project.append(new Option(group.key === group.name ? group.key : group.key + " · " + group.name, group.key));
         }
+        project.value = Array.from(project.options).some(option => option.value === previousProject) ? previousProject : "";
+        const type = el<HTMLSelectElement>("insight-type");
+        if (kind === "issues") bindTaskTypes(type, rows, typeMode, draw, keep);
         const sort = el<HTMLButtonElement>("insight-sort");
         let descending = true;
         function draw() {
@@ -80,7 +116,7 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
             sort.setAttribute("aria-label", sort.title + " списанного времени");
             list.replaceChildren();
             list.scrollTop = 0;
-            const selected = insightRows(rows, project.value, descending);
+            const selected = insightRows(rows, project.value, descending, kind === "issues" ? type.value : "");
             if (kind === "hours") {
                 const groups = groupProjects(selected, projects, "spent", descending);
                 const total = groups.reduce((sum, group) => sum + group.spent, 0);
@@ -111,6 +147,7 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
                 more.onclick = appendTasks;
                 appendTasks();
             }
+            if (!list.childElementCount) list.append(empty);
         }
         list.onclick = event => {
             if (!(event.target instanceof Element)) return;
@@ -127,7 +164,6 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
         sort.onclick = () => { descending = !descending; draw(); };
         draw();
     }
-    if (!list.childElementCount && content.contains(list)) list.append(node("p", "muted", "Нет данных для выбранных условий."));
     dialog.dataset.kind = kind;
     if (!dialog.open) dialog.showModal();
     list.scrollTop = 0;

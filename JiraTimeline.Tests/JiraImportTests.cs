@@ -87,8 +87,7 @@ public class JiraImportTests
         Assert.Equal("#348BEF", task.PriorityColor);
         Assert.Null(store.Saved.Issues[1].PriorityColor);
         Assert.Null(store.Saved.Issues[1].StatusColor);
-        Assert.Equal("WorklogBody" + Environment.NewLine + "@bob", task.Entries[0].Comment);
-        Assert.Equal("PlainBody", task.Entries[1].Comment);
+        Assert.All(task.Entries, entry => Assert.Null(entry.Comment));
         Assert.Equal("https://example.org/avatar.png", task.Entries[0].AvatarUrl);
         Assert.Null(task.TypeId);
         Assert.Equal("10001", store.Saved.Issues[1].TypeId);
@@ -309,7 +308,7 @@ public class JiraImportTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CachesAvatarAndProtectsComment(bool available)
+    public async Task CachesAvatarAndProtectsImage(bool available)
     {
         // Arrange
         using Replies handler = new();
@@ -321,16 +320,12 @@ public class JiraImportTests
         CancellationToken ct = TestContext.Current.CancellationToken;
 
         // Act
-        ServiceResult<string> denied = await service.CommentAsync(guest, "ABC-1", "1", ct);
         Avatar? hidden = await service.AvatarAsync(guest, "anna", ct);
-        ServiceResult<string> value = await service.CommentAsync(admin, "ABC-1", "1", ct);
         Avatar? first = await service.AvatarAsync(admin, "anna", ct);
         Avatar? cached = await service.AvatarAsync(admin, "anna", ct);
 
         // Assert
-        Assert.Equal(ServiceError.Unauthorized, denied.Error);
         Assert.Null(hidden);
-        Assert.Equal("Комментарий", value.Data);
         Assert.Equal(available, first is not null);
         Assert.Same(first, cached);
         Assert.Equal(1, store.Downloads);

@@ -36,6 +36,7 @@ public class PageHandlerTests
             await page.OnGetCommentAsync("ABC-1", "1", _ct),
             await page.OnPostRefreshCommentAsync("ABC-1", "1", _ct),
             await page.OnGetCommentsAsync("ABC-1", 0, _ct),
+            await page.OnPostRefreshCommentsAsync("ABC-1", 0, true, _ct),
             page.OnPostSync(),
             page.OnPostSync(full: true),
             await page.OnPostRestoreAsync(version, _ct),
@@ -59,7 +60,7 @@ public class PageHandlerTests
         Assert.Empty(setup.Reports.Searches);
         Assert.False(setup.Queue.Current().Running);
         Assert.False(setup.Schedule.Enabled);
-        Assert.Equal("Старый", setup.Details.Text);
+        Assert.Equal(0, setup.Details.Writes);
     }
 
     /// <summary>Проверяет UTC, текущую версию и различие между пустым и отсутствующим справочником.</summary>
@@ -208,6 +209,7 @@ public class PageHandlerTests
     {
         // Arrange
         await using PageServices setup = new();
+        setup.Details.Worklog = new("Старый", _start);
         IndexModel page = setup.Page<IndexModel>();
 
         // Act
@@ -220,7 +222,9 @@ public class PageHandlerTests
         Error(missing, 404);
         Error(issue, 404);
         Error(refresh, 502);
-        Assert.Equal("Старый", stored.GetString());
+        Assert.Equal("Старый", stored.GetProperty("value").GetString());
+        Assert.Equal(_start, stored.GetProperty("loadedAt").GetDateTimeOffset());
+        Assert.Equal(0, setup.Details.Writes);
         Assert.Equal("/rest/api/3/issue/ABC-1/worklog/1", Assert.Single(setup.Transport.Paths));
     }
 

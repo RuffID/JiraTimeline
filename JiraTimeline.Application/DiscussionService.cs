@@ -7,31 +7,80 @@ namespace JiraTimeline.Application;
 public class DiscussionService(
     IJiraSource jira,
     IDiscussionSource source,
-    IDetailStore store,
+    ICommentCache cache,
     IUserStore users,
+    TimeProvider clock,
     ILogger<DiscussionService> logger)
 {
-    /// <summary>Запрашивает страницу только при открытии обсуждения или переключении страницы.</summary>
-    public async Task<ServiceResult<CommentPage>> ListAsync(
-        ClaimsPrincipal user, string key, int start, bool descending, CancellationToken ct)
+    /// <summary>Каждый порядок и смещение обсуждения кэшируются при первом просмотре.</summary>
+    public Task<ServiceResult<CachedComment<CommentPage>>> ListAsync(
+        ClaimsPrincipal user, string key, int start, bool descending, CancellationToken ct, bool refresh = false)
+    {
+        return LoadAsync(user, key, null, start, descending, refresh,
+            token => source.CommentsAsync(key, start, descending, token), ct);
+    }
+
+    /// <summary>Пустая строка является сохранённым ответом Jira наравне с текстом.</summary>
+    public Task<ServiceResult<CachedComment<string>>> WorklogAsync(
+        ClaimsPrincipal user, string key, string id, bool refresh, CancellationToken ct)
+    {
+        id ??= "";
+        return LoadAsync(user, key, id, 0, false, refresh, token => source.WorklogAsync(key, id, token), ct);
+    }
+
+    private async Task<ServiceResult<CachedComment<T>>> LoadAsync<T>(
+        ClaimsPrincipal user, string key, string? id, int start, bool descending, bool refresh,
+        Func<CancellationToken, Task<T>> read, CancellationToken ct) where T : notnull
     {
         if (!Dashboard.IsAdmin(user))
         {
-            return ServiceResult<CommentPage>.Fail(ServiceError.Unauthorized);
+            return ServiceResult<CachedComment<T>>.Fail(ServiceError.Unauthorized);
         }
 
-        if (start < 0 || !await store.HasIssueAsync(jira.Site, key, ct))
+        ServiceError missing = id is null ? ServiceError.MissingIssue : ServiceError.MissingEntry;
+        if (start < 0 || string.IsNullOrWhiteSpace(key) || id is not null && string.IsNullOrWhiteSpace(id))
         {
-            return ServiceResult<CommentPage>.Fail(ServiceError.MissingIssue);
+            return ServiceResult<CachedComment<T>>.Fail(missing);
         }
 
-        ServiceResult<CommentPage> result = await ReadAsync(token => source.CommentsAsync(key, start, descending, token), ct);
+        string? issue = await cache.ResolveAsync(jira.Site, key, id, ct);
+        if (issue is null)
+        {
+            return ServiceResult<CachedComment<T>>.Fail(missing);
+        }
+
+        CommentKey address = new(jira.Site, issue, id ?? "", start, descending);
+        CachedComment<T>? saved = await cache.FindAsync<T>(address, ct);
+        if (saved is not null && !refresh)
+        {
+            return ServiceResult<CachedComment<T>>.Success(saved);
+        }
+
+        ServiceResult<T> result = await ReadAsync(read, ct);
         if (result.Data is null)
         {
-            return result;
+            return ServiceResult<CachedComment<T>>.Fail(ServiceError.DiscussionUnavailable);
         }
 
-        List<JiraUser> authors = result.Data.Comments
+        DateTimeOffset loadedAt = clock.GetUtcNow();
+        if (await cache.ResolveAsync(jira.Site, key, id, ct) != issue)
+        {
+            return ServiceResult<CachedComment<T>>.Fail(missing);
+        }
+
+        if (result.Data is CommentPage page)
+        {
+            await SaveAuthorsAsync(page, ct);
+        }
+
+        CachedComment<T> current = await cache.SaveAsync(address, new CachedComment<T>(result.Data, loadedAt),
+            saved?.LoadedAt, ct);
+        return ServiceResult<CachedComment<T>>.Success(current);
+    }
+
+    private async Task SaveAuthorsAsync(CommentPage page, CancellationToken ct)
+    {
+        List<JiraUser> authors = page.Comments
             .Where(comment => !string.IsNullOrWhiteSpace(comment.AuthorId))
             .GroupBy(comment => comment.AuthorId!)
             .Select(group => group.MaxBy(comment => comment.Created)!)
@@ -43,39 +92,6 @@ public class DiscussionService(
         {
             await users.SaveAuthorsAsync(jira.Site, authors, ct);
         }
-
-        return result;
-    }
-
-    /// <summary>Обновляет только текст, оставляя суммы, фильтры и даты снимка неизменными.</summary>
-    public async Task<ServiceResult<string>> RefreshAsync(ClaimsPrincipal user, string key, string id, CancellationToken ct)
-    {
-        if (!Dashboard.IsAdmin(user))
-        {
-            return ServiceResult<string>.Fail(ServiceError.Unauthorized);
-        }
-        string? previous = await store.CommentAsync(jira.Site, key, id, ct);
-        if (previous is null)
-        {
-            return ServiceResult<string>.Fail(ServiceError.MissingEntry);
-        }
-        ServiceResult<string> result = await ReadAsync(token => source.WorklogAsync(key, id, token), ct);
-        if (result.Data is null || result.Data == previous)
-        {
-            return result;
-        }
-        if (await store.UpdateCommentAsync(jira.Site, key, id, previous, result.Data, ct))
-        {
-            return result;
-        }
-
-        // Другой запрос уже изменил комментарий или заменил весь снимок.
-        string? current = await store.CommentAsync(jira.Site, key, id, ct);
-        if (current is null)
-        {
-            return ServiceResult<string>.Fail(ServiceError.MissingEntry);
-        }
-        return ServiceResult<string>.Success(current);
     }
 
     /// <summary>Ограничивает ожидание Jira и не передаёт фрагменты ответов браузеру или в журнал.</summary>

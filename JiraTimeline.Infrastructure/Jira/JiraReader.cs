@@ -276,7 +276,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
         JsonElement author = log.GetProperty("author");
         return new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
-            Required(author, "accountId"), Required(author, "displayName"), WorklogText.Read(log),
+            Required(author, "accountId"), Required(author, "displayName"), null,
             AvatarUrl(author), AccountType(author));
     }
 

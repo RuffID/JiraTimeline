@@ -209,7 +209,7 @@ public class JiraResponseTests
 
         // Assert
         Assert.Equal(502, result.StatusCode);
-        Assert.Equal("Старый", setup.Details.Text);
+        Assert.Equal(0, setup.Details.Writes);
     }
 
     /// <summary>Исчезнувшее во время запроса списание не восстанавливается из устаревшего ответа.</summary>
@@ -242,7 +242,7 @@ public class JiraResponseTests
         // Assert
         Assert.Equal(404, result.StatusCode);
         Assert.True(store.Removed);
-        Assert.Equal("Старый", store.Text);
+        Assert.Equal(0, store.Writes);
     }
 
     /// <summary>Проверяет список, переносы, пустой узел и отклонение небезопасной разметки ссылки.</summary>

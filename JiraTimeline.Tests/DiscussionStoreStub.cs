@@ -3,12 +3,14 @@ using JiraTimeline.Application.Models;
 
 namespace JiraTimeline.Tests;
 
-/// <summary>Хранит авторов и аватары между запросами, имитирует изменение текста списания.</summary>
-internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
+/// <summary>Хранит просмотренные комментарии, авторов и аватары между запросами.</summary>
+internal sealed class DiscussionStoreStub : IDetailStore, IUserStore, ICommentCache
 {
     private readonly Dictionary<(string Site, string Id), AvatarSource> _avatars = [];
     public IReadOnlyCollection<JiraUser> Authors { get; private set; } = [];
-    public string Text { get; private set; } = "Старый";
+    private readonly Dictionary<CommentKey, object> _comments = [];
+    public CachedComment<string>? Worklog { get; set; }
+    public int Writes { get; private set; }
     public bool Concurrent { get; init; }
     public bool Removed { get; set; }
 
@@ -36,31 +38,32 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
     }
 
     /// <inheritdoc />
-    public Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
+    public Task<string?> ResolveAsync(string site, string key, string? worklogId, CancellationToken ct)
     {
-        if (id == "1" && !Removed)
-        {
-            return Task.FromResult<string?>(Text);
-        }
-
-        return Task.FromResult<string?>(null);
+        bool valid = key == "ABC-1" && !Removed && (worklogId is null or "1");
+        return Task.FromResult(valid ? "id:101" : null);
     }
 
     /// <inheritdoc />
-    public Task<bool> UpdateCommentAsync(string site, string key, string id, string previous, string text, CancellationToken ct)
+    public Task<CachedComment<T>?> FindAsync<T>(CommentKey key, CancellationToken ct) where T : notnull
     {
-        if (Concurrent)
+        object? value = key.WorklogId.Length > 0 ? Worklog : _comments.GetValueOrDefault(key);
+        return Task.FromResult((CachedComment<T>?)value);
+    }
+
+    /// <inheritdoc />
+    public Task<CachedComment<T>> SaveAsync<T>(CommentKey key, CachedComment<T> data, DateTimeOffset? previous,
+        CancellationToken ct) where T : notnull
+    {
+        Writes++;
+        if (key.WorklogId.Length == 0)
         {
-            Text = "Из импорта";
+            _comments[key] = data;
+            return Task.FromResult(data);
         }
 
-        if (Removed || Text != previous)
-        {
-            return Task.FromResult(false);
-        }
-
-        Text = text;
-        return Task.FromResult(true);
+        Worklog = Concurrent ? new CachedComment<string>("Другой запрос", data.LoadedAt) : (CachedComment<string>)(object)data;
+        return Task.FromResult((CachedComment<T>)(object)Worklog);
     }
 
     /// <inheritdoc />

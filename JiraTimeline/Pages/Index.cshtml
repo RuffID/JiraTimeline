@@ -195,7 +195,10 @@
     <div class="popup-head"><h2 id="note-title">Комментарий к списанию <span class="note-amount" data-note-amount></span></h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p class="muted" data-note-source></p>
     <div class="note-text" data-note-text aria-live="polite"></div>
-    <small class="note-state muted" data-note-state role="status"></small>
+    <div class="discussion-footer">
+        <span class="muted"><small data-note-loaded></small><small class="d-block" data-note-state role="status"></small></span>
+        <button type="button" class="control" data-note-refresh>Обновить из Jira</button>
+    </div>
 </dialog>
 <dialog class="popup discussion" data-discussion aria-labelledby="discussion-title">
     <div class="popup-head">
@@ -215,7 +218,11 @@
         </table>
     </div>
     <div class="discussion-footer">
-        <span class="muted" data-discussion-status role="status"></span>
+        <span class="muted">
+            <span data-discussion-status role="status"></span>
+            <small class="d-block" data-discussion-loaded></small>
+        </span>
+        <button type="button" class="control" data-discussion-refresh>Обновить из Jira</button>
         <button class="control" data-retry hidden>Повторить</button>
         <button class="control icon-button" data-earlier aria-label="Предыдущая страница"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
         <button class="control icon-button" data-later aria-label="Следующая страница"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
@@ -291,6 +298,10 @@
     <div class="popup-head"><h2 id="insights-title" data-insights-title></h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p class="muted" data-insights-scope></p>
     <div class="insight-controls" data-insight-controls hidden>
+        <div class="insight-type" data-insight-type-field hidden>
+            <label class="visually-hidden" for="insight-type">Тип задачи</label>
+            <select class="form-select" id="insight-type" name="insight-type" data-insight-type></select>
+        </div>
         <label class="visually-hidden" for="insight-project">Проект</label>
         <select class="form-select" id="insight-project" name="insight-project" data-insight-project></select>
         <button type="button" class="control" data-insight-sort></button>

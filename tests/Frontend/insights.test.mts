@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { installTypeFilter } from "./dom.mts";
+import { preferences, storageKey } from "../../artifacts/frontend/state/preferences.js";
+
+test("в окне задач тип и проект работают до разбивки списка, независимо от таблицы", async t => {
+    const { field, saved, select, showTypes } = installTypeFilter(t, "insight-type");
+    const tasks = field("tasks-stat");
+    tasks.dataset.stat = "issues";
+    field("hours-stat").dataset.stat = "hours";
+    field("people-stat").dataset.stat = "people";
+    saved.set(storageKey, JSON.stringify({ board: false, filters: { mode: "done" } }));
+    const { bindDashboard, reportQuery, setReport } = await import("../../artifacts/frontend/pages/dashboard.js");
+    const reload = t.mock.fn();
+    bindDashboard(reload, t.mock.fn());
+    const date = reportQuery().start;
+    const issues = Array.from({ length: 63 }, (_, i) => ({
+        type: i === 62 ? "Ошибка" : "Задача", typeId: i < 61 ? "1" : String(i - 59),
+        key: "P-" + i, status: "Done", priority: "High", summary: "Test", project: i === 62 ? "Q" : "P",
+        created: date, resolved: date, entries: [], assigneeId: "", assignee: ""
+    }));
+    const report = { issues, updated: date, version: "v1", projects: [],
+        index: { labels: issues, participants: [], tasks: issues.length, entries: 0, users: 0 } };
+    setReport(report);
+    tasks.onclick();
+    const project = field("insight-project");
+    const title = field("insights-title");
+    const content = field("insights-content");
+    const typeField = field("insight-type-field");
+    assert.equal(typeField.hidden, false);
+    const { trigger, list, search, merge } = showTypes();
+    assert.deepEqual(list.children.map(row => row.textContent), ["Все типы", "Задача · 1", "Задача · 2", "Ошибка"]);
+    assert.equal(list.children[2].querySelectorAll("img")[0].src, "?handler=TypeIcon&id=2");
+    list.children[2].click();
+    assert.equal(trigger.title, "Задача · 2");
+    assert.equal(title.textContent, "Задачи · 1");
+    assert.equal(content.children[0].children[0].dataset.taskKey, "P-61");
+    project.value = "Q";
+    project.onchange();
+    assert.equal(title.textContent, "Задачи · 0");
+    assert.match(content.textContent, /Нет данных/);
+    project.value = "P";
+    project.onchange();
+    showTypes();
+    search.value = "задач";
+    search.oninput();
+    merge.click();
+    assert.equal(search.value, "задач");
+    assert.equal(list.children.length, 1);
+    assert.equal(merge.textContent, "Разделить по ID");
+    assert.equal(project.value, "P");
+    assert.equal(title.textContent, "Задачи · 62");
+    const results = content.children[0];
+    assert.equal(results.children[60].textContent, "Показать ещё");
+    results.children[60].click();
+    assert.equal(results.children.length, 62);
+    merge.click();
+    assert.equal(select.value, "id:2");
+    assert.equal(title.textContent, "Задачи · 1");
+    merge.click();
+    const restored = preferences(saved.get(storageKey));
+    assert.equal(restored.mergeInsightTypes, true);
+    assert.equal(restored.mergeTypes, false);
+    assert.equal(field("issues").textContent, "63");
+    assert.equal(field("type").options.length, 4);
+    setReport({ ...report, version: "v2" });
+    assert.equal(select.value, "group:Задача");
+    assert.equal(project.value, "P");
+    field("insights").close();
+    field("hours-stat").onclick();
+    assert.equal(typeField.hidden, true);
+    assert.equal(content.children[0].children.length, 2);
+    field("insights").close();
+    field("people-stat").onclick();
+    assert.equal(typeField.hidden, true);
+    field("insights").close();
+    tasks.onclick();
+    assert.equal(select.value, "");
+    assert.equal(project.value, "");
+    assert.equal(select.options.length, 3);
+    assert.equal(title.textContent, "Задачи · 63");
+    assert.equal(reload.mock.callCount(), 0);
+});

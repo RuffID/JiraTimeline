@@ -38,14 +38,14 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
 
         // Assert
         Assert.Equal(["1", "2", "3"], affected.Select(issue => issue.JiraId).Order());
-        Assert.All(affected, issue => Assert.Equal("private", Assert.Single(issue.Entries).Comment));
+        Assert.All(affected, issue => Assert.Null(Assert.Single(issue.Entries).Comment));
         Assert.Equal(["DEV-3", "DEV-4", "NEW-1"], report.Issues.Select(issue => issue.Key));
         Assert.Equal(2, report.Index?.Entries);
         Assert.Equal(first.Report.Projects, report.Projects);
         Assert.Equal(db.Now, report.PreviousUpdated);
         Assert.Equal(next, await CheckpointAsync(db));
-        Assert.Equal("private", await db.ReadAsync<IDetailStore, string?>(
-            store => store.CommentAsync(SITE, "DEV-3", "33", _ct)));
+        Assert.Null(await db.ReadAsync<ICommentCache, CachedComment<string>?>(store =>
+            store.FindAsync<string>(new CommentKey(SITE, "id:3", "33", 0, false), _ct)));
 
         // Act
         SyncCheckpoint checkedAgain = next with { Started = next.Started.AddMinutes(15) };
@@ -124,7 +124,9 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         Issue edited = one with { Summary = "Revised", Entries = [one.Entries[0] with { Seconds = 60 }, added] };
         Issue target = two with { Entries = [three.Entries[0]] };
         Report patch = new(SITE, next.Started, [edited, target, three with { Entries = [] }], null);
-        await db.RunAsync<IDetailStore>(store => store.UpdateCommentAsync(SITE, one.Key, "11", "private", "fresh", _ct));
+        CommentKey key = new(SITE, "id:1", "11", 0, false);
+        CachedComment<string> viewed = new("fresh", db.Now);
+        await db.RunAsync<ICommentCache>(store => store.SaveAsync(key, viewed, null, _ct));
 
         // Act
         await db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(
@@ -137,8 +139,8 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         Assert.Equal(120, report.Issues[0].Entries.Single(entry => entry.Id == "44").Seconds);
         Assert.Equal("33", Assert.Single(report.Issues[1].Entries).Id);
         Assert.Empty(report.Issues[2].Entries);
-        Assert.Equal("fresh", await db.ReadAsync<IDetailStore, string?>(
-            store => store.CommentAsync(SITE, one.Key, "11", _ct)));
+        Assert.Equal(viewed, await db.ReadAsync<ICommentCache, CachedComment<string>?>(
+            store => store.FindAsync<string>(key, _ct)));
     }
 
     /// <summary>Ошибка записи и запоздалый проход не меняют данные или расписание.</summary>

@@ -30,22 +30,29 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         return new JsonResult(new { success = true, data = new { token, authenticated = Dashboard.IsAdmin(User) } });
     }
 
-    /// <summary>Возвращает только запрошенный текст списания.</summary>
+    /// <summary>Возвращает текст списания и дату получения, при первом просмотре обращается к Jira.</summary>
     public async Task<JsonResult> OnGetCommentAsync(string key, string id, CancellationToken ct)
     {
-        return (await details.CommentAsync(User, key, id, ct)).ToJson();
+        return (await discussion.WorklogAsync(User, key, id, false, ct)).ToJson();
     }
 
-    /// <summary>Получает актуальный текст списания из Jira и сохраняет его в локальном отчёте.</summary>
+    /// <summary>По команде пользователя обновляет кэш одного списания.</summary>
     public async Task<JsonResult> OnPostRefreshCommentAsync([FromForm] string key, [FromForm] string id, CancellationToken ct)
     {
-        return (await discussion.RefreshAsync(User, key, id, ct)).ToJson();
+        return (await discussion.WorklogAsync(User, key, id, true, ct)).ToJson();
     }
 
     /// <summary>Отдаёт одну страницу комментариев задачи без предварительной загрузки.</summary>
     public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct, bool descending = true)
     {
         return (await discussion.ListAsync(User, key, start, descending, ct)).ToJson();
+    }
+
+    /// <summary>Обновляет только открытую страницу обсуждения в выбранном порядке.</summary>
+    public async Task<JsonResult> OnPostRefreshCommentsAsync([FromForm] string key, [FromForm] int start,
+        [FromForm] bool descending, CancellationToken ct)
+    {
+        return (await discussion.ListAsync(User, key, start, descending, ct, refresh: true)).ToJson();
     }
 
     /// <summary>Отдаёт иконку типа из Jira.</summary>

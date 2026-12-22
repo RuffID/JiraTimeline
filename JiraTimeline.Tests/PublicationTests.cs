@@ -55,9 +55,9 @@ public class PublicationTests
         Assert.Equal(expected, text is not null);
     }
 
-    /// <summary>Копия удерживает скрытые от отчёта тексты, даже когда задача исчезла из новой выдачи.</summary>
+    /// <summary>Копия не переносит старые тексты из снимка в новый отчёт.</summary>
     [Fact]
-    public async Task PreservesPrivateCommentsInArchive()
+    public async Task ExcludesLegacyCommentsFromArchive()
     {
         // Arrange
         EntryRow entry = new()
@@ -83,9 +83,9 @@ public class PublicationTests
         ReportArchive loaded = ReportArchive.Unpack(bytes, snapshot.Site);
 
         // Assert
-        Assert.Contains("Comment", query);
+        Assert.DoesNotContain("ViewedComments", query);
         Assert.DoesNotContain("AuthorAvatars", query);
-        Assert.Equal("Текст", Assert.Single(Assert.Single(loaded.Snapshot.Issues).Entries).Comment);
+        Assert.Null(Assert.Single(Assert.Single(loaded.Snapshot.Issues).Entries).Comment);
         Assert.Equal(archive.Projects, loaded.Projects);
         Assert.Throws<InvalidOperationException>(() => ReportArchive.Unpack(bytes, "another"));
     }

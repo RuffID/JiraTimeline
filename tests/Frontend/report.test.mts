@@ -89,12 +89,16 @@ test("ширины сохраняются раздельно, даты и нев
     });
 });
 
-test("фильтр проекта и порядок времени расшифровки не меняют отчёт", () => {
+test("тип, проект и порядок времени в расшифровке не меняют отчёт", () => {
     const rows = [one, two, { ...two, project: "DEV" }].map((issue, i) => ({
-        issue, spent: [400, 0, 100][i], logs: [], duration: 1
+        issue: { ...issue, type: "Task", typeId: String(i) }, spent: [400, 0, 100][i], logs: [], duration: 1
     }));
     assert.deepEqual(insightRows(rows, "OPS", false).map(row => row.spent), [0, 400]);
     assert.deepEqual(insightRows(rows, "", true).map(row => row.spent), [400, 100, 0]);
+    assert.deepEqual(insightRows(rows, "OPS", false, "group:Task"), [rows[1], rows[0]]);
+    assert.deepEqual(insightRows(rows, "", false, "id:2"), [rows[2]]);
+    assert.deepEqual(insightRows(rows, "OPS", true, "id:2"), []);
+    assert.deepEqual(insightRows(rows, "", false, "group:Other"), []);
     assert.deepEqual(rows.map(row => row.spent), [400, 0, 100]);
 });
 

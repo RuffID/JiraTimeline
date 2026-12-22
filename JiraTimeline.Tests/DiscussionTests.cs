@@ -37,9 +37,9 @@ public class DiscussionTests
         // Assert
         Assert.Equal("/rest/api/3/issue/ABC-1/comment?startAt=3&maxResults=20&orderBy=-created", Assert.Single(replies.Paths));
         Assert.NotNull(result.Data);
-        Assert.Equal(8, result.Data.Total);
-        Assert.Equal(3, result.Data.Start);
-        IssueComment item = Assert.Single(result.Data.Comments);
+        Assert.Equal(8, result.Data.Value.Total);
+        Assert.Equal(3, result.Data.Value.Start);
+        IssueComment item = Assert.Single(result.Data.Value.Comments);
         Assert.Equal("Анна", item.Author);
         Assert.Null(item.AuthorId);
         Assert.Equal("Текст", item.Text);
@@ -82,7 +82,7 @@ public class DiscussionTests
         // Assert
         Assert.Equal("/rest/api/3/issue/ABC-1/comment?startAt=20&maxResults=20&orderBy=created", Assert.Single(replies.Paths));
         Assert.NotNull(result.Data);
-        Assert.Equal("anna", Assert.Single(result.Data.Comments).AuthorId);
+        Assert.Equal("anna", Assert.Single(result.Data.Value.Comments).AuthorId);
         Assert.DoesNotContain("anna.png", JsonSerializer.Serialize(result.Data));
         Assert.NotNull(first);
         Assert.Same(first, cached);
@@ -127,9 +127,9 @@ public class DiscussionTests
 
         // Act
         var denied = await service.ListAsync(guest, "ABC-1", 0, true, ct);
-        var write = await service.RefreshAsync(guest, "ABC-1", "1", ct);
+        var write = await service.WorklogAsync(guest, "ABC-1", "1", true, ct);
         var missing = await service.ListAsync(Admin, "OTHER-1", 0, true, ct);
-        var entry = await service.RefreshAsync(Admin, "ABC-1", "2", ct);
+        var entry = await service.WorklogAsync(Admin, "ABC-1", "2", true, ct);
 
         // Assert
         Assert.Equal(ServiceError.Unauthorized, denied.Error);
@@ -143,29 +143,29 @@ public class DiscussionTests
     [Theory]
     [InlineData("{\"id\":\"1\",\"comment\":\"Новый\"}", false, "Новый", false)]
     [InlineData("{\"id\":\"1\"}", false, "", false)]
-    [InlineData("{\"id\":\"1\",\"comment\":\"Новый\"}", true, "Из импорта", false)]
+    [InlineData("{\"id\":\"1\",\"comment\":\"Новый\"}", true, "Другой запрос", false)]
     [InlineData("{\"id\":\"2\"}", false, "Старый", true)]
     public async Task RefreshesSingleComment(string response, bool concurrent, string expected, bool failed)
     {
         // Arrange
         using Replies replies = new(response);
         using HttpClient http = Client(replies);
-        DiscussionStoreStub store = new() { Concurrent = concurrent };
+        DiscussionStoreStub store = new() { Concurrent = concurrent, Worklog = new("Старый", DateTimeOffset.UnixEpoch) };
         DiscussionService service = Service(http, store);
 
         // Act
-        var result = await service.RefreshAsync(Admin, "ABC-1", "1", TestContext.Current.CancellationToken);
+        var result = await service.WorklogAsync(Admin, "ABC-1", "1", true, TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal("/rest/api/3/issue/ABC-1/worklog/1", Assert.Single(replies.Paths));
-        Assert.Equal(expected, store.Text);
+        Assert.Equal(expected, store.Worklog.Value);
         if (failed)
         {
             Assert.Equal(ServiceError.DiscussionUnavailable, result.Error);
         }
         else
         {
-            Assert.Equal(expected, result.Data);
+            Assert.Equal(expected, result.Data?.Value);
         }
     }
 
@@ -204,7 +204,8 @@ public class DiscussionTests
     {
         HttpApiClient api = new(http, NullLogger<HttpApiClient>.Instance);
         JiraReader source = new(api, Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
-        return new DiscussionService(source, new DiscussionReader(api), store, store, NullLogger<DiscussionService>.Instance);
+        return new DiscussionService(source, new DiscussionReader(api), store, store, TimeProvider.System,
+            NullLogger<DiscussionService>.Instance);
     }
 
     [Fact]

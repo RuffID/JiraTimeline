@@ -5,7 +5,7 @@ using JiraTimeline.Infrastructure.Storage.Rows;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
-/// <summary>Сохраняет граф строк вместе с комментариями, исключёнными из браузерного контракта.</summary>
+/// <summary>Сохраняет граф отчёта без кэша комментариев.</summary>
 public record ReportArchive(ImportRow Snapshot, List<JiraProject> Projects)
 {
     /// <summary>Сжимает прежние задачи потоком без материализации второго полного графа.</summary>

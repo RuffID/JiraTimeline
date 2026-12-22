@@ -77,6 +77,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
             services.AddSingleton<IReportPublisher>(Reports);
             services.AddSingleton<IScheduleStore>(this);
             services.AddSingleton<IDetailStore>(Details);
+            services.AddSingleton<ICommentCache>(Details);
             services.AddSingleton<IUserStore>(Details);
             services.AddSingleton<IIconStore, IconStoreStub>();
             services.AddSingleton<TimeProvider>(Clock);
