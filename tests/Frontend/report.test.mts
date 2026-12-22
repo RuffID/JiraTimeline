@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buckets, defaults, extent, projectOptions, selectRows } from "../../JiraTimeline/wwwroot/dist/state/report.js";
-import { dateInput, localDay, manualPeriod, monthPeriod, period, position, shiftRange, ticks, trendLabels } from "../../JiraTimeline/wwwroot/dist/state/range.js";
-import { authors, groupProjects, insightRows } from "../../JiraTimeline/wwwroot/dist/state/groups.js";
-import { layoutKey } from "../../JiraTimeline/wwwroot/dist/state/columns.js";
-import { catalogs, directory, matchesItem } from "../../JiraTimeline/wwwroot/dist/state/catalog.js";
-import { commentParts } from "../../JiraTimeline/wwwroot/dist/state/comment.js";
-import { preferences } from "../../JiraTimeline/wwwroot/dist/state/preferences.js";
-import { lifetime, sortedEntries, tableDuration, taskDate } from "../../JiraTimeline/wwwroot/dist/state/task.js";
+import { buckets, defaults, extent, projectOptions, selectRows } from "../../artifacts/frontend/state/report.js";
+import { dateInput, localDay, manualPeriod, monthPeriod, period, position, shiftRange, ticks, trendLabels } from "../../artifacts/frontend/state/range.js";
+import { authors, groupProjects, insightRows } from "../../artifacts/frontend/state/groups.js";
+import { layoutKey } from "../../artifacts/frontend/state/columns.js";
+import { catalogs, directory, matchesItem } from "../../artifacts/frontend/state/catalog.js";
+import { commentParts } from "../../artifacts/frontend/state/comment.js";
+import { preferences } from "../../artifacts/frontend/state/preferences.js";
+import { lifetime, sortedEntries, tableDuration, taskDate } from "../../artifacts/frontend/state/task.js";
 
 const start = +new Date(2026, 2, 1);
 const month = period("month", start);

@@ -7,6 +7,7 @@ internal sealed class ImageClient : HttpMessageHandler, IHttpClientFactory
 {
     public List<string> Paths { get; } = [];
     public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
+    public Func<HttpRequestMessage, CancellationToken, HttpResponseMessage>? Reply { get; init; }
     public byte[] Bytes { get; init; } = [137, 80, 78, 71, 13, 10, 26, 10];
 
     /// <inheritdoc />
@@ -19,6 +20,12 @@ internal sealed class ImageClient : HttpMessageHandler, IHttpClientFactory
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Paths.Add(request.RequestUri!.PathAndQuery);
+
+        if (Reply is not null)
+        {
+            return Task.FromResult(Reply(request, ct));
+        }
+
         ByteArrayContent content = new(Bytes);
         content.Headers.ContentType = new("image/png");
 

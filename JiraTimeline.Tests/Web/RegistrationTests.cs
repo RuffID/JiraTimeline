@@ -1,0 +1,154 @@
+using System.Net;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using JiraTimeline.Application;
+using JiraTimeline.Hosting;
+using JiraTimeline.Infrastructure.Storage;
+using JiraTimeline.Pages;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
+using Xunit;
+
+namespace JiraTimeline.Tests.Web;
+
+/// <summary>Проверяет штатный граф зависимостей, защиту сеанса и лимит попыток входа.</summary>
+public class RegistrationTests
+{
+    /// <summary>Проверяет порядок фоновых служб и создание клиентов без подключения к сети.</summary>
+    [Fact]
+    public async Task ResolvesProductionServicesOffline()
+    {
+        // Arrange
+        await using PageServices setup = new(false);
+        IServiceProvider services = setup.Services;
+
+        // Act
+        IHostedService[] workers = services.GetServices<IHostedService>().ToArray();
+        using HttpClient client = services.GetRequiredService<IHttpClientFactory>().CreateClient("Jira");
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Assert
+        Assert.IsType<PageResult>(page.OnGet());
+        Assert.IsType<ReportStore>(services.GetRequiredService<IReportStore>());
+        Assert.IsType<ScheduleStore>(services.GetRequiredService<IScheduleStore>());
+        Assert.IsType<DetailStore>(services.GetRequiredService<IDetailStore>());
+        Assert.False(services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently);
+        Assert.Collection(workers.Where(worker => worker.GetType().Assembly == typeof(SiteRegistration).Assembly),
+            item => Assert.IsType<DatabaseInitializationHostedService>(item),
+            item => Assert.IsType<SiteBindingService>(item),
+            item => Assert.IsType<SyncWorker>(item),
+            item => Assert.IsType<ScheduleWorker>(item));
+        Assert.Equal("https://example.atlassian.net/rest/api/3/", client.BaseAddress?.AbsoluteUri);
+        Assert.Equal("Basic", client.DefaultRequestHeaders.Authorization?.Scheme);
+        Assert.Equal("application/json", Assert.Single(client.DefaultRequestHeaders.Accept).MediaType);
+        Assert.Equal(TimeSpan.FromSeconds(60), client.Timeout);
+    }
+
+    /// <summary>Проверяет выдачу защищённой cookie, версию учётных данных и удаление cookie при выходе.</summary>
+    [Fact]
+    public async Task IssuesAdminCookieAndSignsOut()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        LoginModel login = setup.Page<LoginModel>(null);
+        CookieAuthenticationOptions options = setup.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Cookies");
+
+        // Act
+        IActionResult initial = login.OnGet();
+        JsonResult rejected = await login.OnPostLoginAsync("demo", "incorrect");
+
+        // Assert
+        Assert.IsType<PageResult>(initial);
+        Assert.Equal(401, rejected.StatusCode);
+        Assert.Equal(0, login.Response.Headers.SetCookie.Count);
+
+        // Act
+        JsonResult accepted = await login.OnPostLoginAsync("demo", "synthetic-password");
+
+        // Assert
+        Assert.Null(accepted.StatusCode);
+        SetCookieHeaderValue cookie = SetCookieHeaderValue.Parse(Assert.Single(login.Response.Headers.SetCookie));
+        Assert.Equal("JiraTimeline.Session", cookie.Name.Value);
+        Assert.True(cookie.HttpOnly);
+        Assert.True(cookie.Secure);
+        Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Strict, cookie.SameSite);
+        AuthenticationTicket? ticket = options.TicketDataFormat.Unprotect(cookie.Value.Value);
+        Assert.NotNull(ticket);
+        Assert.True(Dashboard.IsAdmin(ticket.Principal));
+        Assert.True(setup.Services.GetRequiredService<AdminCredentials>().Current(ticket.Principal));
+        Assert.Equal(TimeSpan.FromHours(8), ticket.Properties.ExpiresUtc - ticket.Properties.IssuedUtc);
+
+        // Act
+        IndexModel index = setup.Page<IndexModel>();
+        index.HttpContext.User = ticket.Principal;
+        JsonResult logout = await index.OnPostLogoutAsync();
+
+        // Assert
+        Assert.Null(logout.StatusCode);
+        Assert.Contains("expires=Thu, 01 Jan 1970", Assert.Single(index.Response.Headers.SetCookie));
+        Assert.Equal("/Index", Assert.IsType<RedirectToPageResult>(setup.Page<LoginModel>().OnGet()).PageName);
+    }
+
+    /// <summary>Проверяет запрет устаревшего билета при повторной проверке сеанса.</summary>
+    [Fact]
+    public async Task RejectsObsoleteTicket()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        CookieAuthenticationOptions options = setup.Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get("Cookies");
+        AuthenticationScheme scheme = new("Cookies", null, typeof(CookieAuthenticationHandler));
+        ClaimsPrincipal principal = page.User;
+        AuthenticationTicket ticket = new(principal, "Cookies");
+        CookieValidatePrincipalContext validation = new(page.HttpContext, scheme, options, ticket);
+
+        // Act
+        await options.Events.ValidatePrincipal(validation);
+
+        // Assert
+        Assert.Null(validation.Principal);
+    }
+
+    /// <summary>Девятая попытка входа ограничивается только для этого адреса и не мешает чтению.</summary>
+    [Fact]
+    public async Task LimitsAnonymousPostsPerAddress()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        RateLimiterOptions options = setup.Services.GetRequiredService<IOptions<RateLimiterOptions>>().Value;
+        using PartitionedRateLimiter<HttpContext> limiter = options.GlobalLimiter ?? throw new InvalidOperationException();
+        HttpContext guest = setup.Page<LoginModel>(null).HttpContext;
+        guest.Request.Method = HttpMethods.Post;
+        guest.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.1");
+
+        // Act
+        bool[] attempts = Enumerable.Range(0, 9).Select(_ =>
+        {
+            using RateLimitLease lease = limiter.AttemptAcquire(guest);
+
+            return lease.IsAcquired;
+        }).ToArray();
+        guest.Request.Method = HttpMethods.Get;
+        using RateLimitLease read = limiter.AttemptAcquire(guest);
+        guest.Request.Method = HttpMethods.Post;
+        guest.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.2");
+        using RateLimitLease other = limiter.AttemptAcquire(guest);
+
+        // Assert
+        Assert.Equal(429, options.RejectionStatusCode);
+        Assert.All(attempts.Take(8), Assert.True);
+        Assert.False(attempts[8]);
+        Assert.True(read.IsAcquired);
+        Assert.True(other.IsAcquired);
+    }
+}

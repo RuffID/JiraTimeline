@@ -25,4 +25,5 @@
   </Folder>
   <Project Path="JiraTimeline/JiraTimeline.csproj" />
   <Project Path="JiraTimeline.Tests/JiraTimeline.Tests.csproj" />
+  <Project Path="tests/JiraTimeline.IntegrationTests/JiraTimeline.IntegrationTests.csproj" />
 </Solution>

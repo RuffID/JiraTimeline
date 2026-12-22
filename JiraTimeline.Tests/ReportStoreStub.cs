@@ -10,6 +10,8 @@ internal sealed class ReportStoreStub : IReportStore
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];
     public bool Reject { get; init; }
     public bool Restored { get; private set; }
+    public List<ReportWindow?> Reads { get; } = [];
+    public List<(string Kind, string Search, int Offset)> Searches { get; } = [];
 
     /// <inheritdoc />
     public Task<Guid> VersionAsync(string site, CancellationToken ct)
@@ -27,12 +29,14 @@ internal sealed class ReportStoreStub : IReportStore
     /// <inheritdoc />
     public Task<CatalogPage> CatalogAsync(string site, string kind, string search, int offset, CancellationToken ct)
     {
+        Searches.Add((kind, search, offset));
         return Task.FromResult(new CatalogPage(0, []));
     }
 
     /// <inheritdoc />
     public Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null)
     {
+        Reads.Add(window);
         return Task.FromResult(Saved ?? new Report(site, null, [], null));
     }
 

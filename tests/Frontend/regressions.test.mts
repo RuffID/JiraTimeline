@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { defaults, selectRows } from "../../JiraTimeline/wwwroot/dist/state/report.js";
-import { directory, visiblePeople, catalogs } from "../../JiraTimeline/wwwroot/dist/state/catalog.js";
-import { changedPage } from "../../JiraTimeline/wwwroot/dist/state/comment.js";
-import { preferences } from "../../JiraTimeline/wwwroot/dist/state/preferences.js";
-import { appliedPeriod, trendHeight } from "../../JiraTimeline/wwwroot/dist/state/range.js";
-import { needsReport, readPeriod, refreshedTask } from "../../JiraTimeline/wwwroot/dist/state/publication.js";
+import { defaults, selectRows } from "../../artifacts/frontend/state/report.js";
+import { directory, visiblePeople, catalogs } from "../../artifacts/frontend/state/catalog.js";
+import { changedPage } from "../../artifacts/frontend/state/comment.js";
+import { preferences } from "../../artifacts/frontend/state/preferences.js";
+import { appliedPeriod, trendHeight } from "../../artifacts/frontend/state/range.js";
+import { needsReport, readPeriod, refreshedTask } from "../../artifacts/frontend/state/publication.js";
 
 const range = { start: 0, end: 10000, scale: "custom" };
 const issue = { key: "P-1", type: "Task", typeId: "10", entries: [], created: new Date(0).toISOString(),

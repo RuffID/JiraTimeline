@@ -85,6 +85,66 @@ public class AvatarValidationTests
         }
     }
 
+    /// <summary>Сетевой сбой и некорректный адрес дают временный отказ без выдачи байтов.</summary>
+    [Theory]
+    [InlineData("/avatar", 1)]
+    [InlineData("https://[", 0)]
+    public async Task HandlesTransportFailureAndMalformedAddress(string url, int requests)
+    {
+        // Arrange
+        using ImageClient transport = new() { Reply = (_, _) => throw new HttpRequestException("offline") };
+        using HttpClient http = transport.CreateClient("avatar");
+        JiraOptions options = new() { Site = "https://example.atlassian.net" };
+        AvatarReader reader = new(http, Options.Create(options), NullLogger<AvatarReader>.Instance);
+
+        // Act
+        AvatarDownload result = await reader.LoadAsync(url, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.True(result.Retry);
+        Assert.Null(result.Image);
+        Assert.Equal(requests, transport.Paths.Count);
+    }
+
+    /// <summary>Истечение бюджета загрузки сохраняет прежнюю картинку и устанавливает короткий срок повтора.</summary>
+    [Fact]
+    public async Task PreservesCachedImageWhenDownloadBudgetExpires()
+    {
+        // Arrange
+        using ImageClient transport = new();
+        using HttpClient http = transport.CreateClient("avatar");
+        HttpApiClient api = new(http, NullLogger<HttpApiClient>.Instance);
+        JiraReader source = new(api, Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
+        AvatarStoreStub store = new(false);
+        Clock clock = new();
+        Avatar image = new([1], "image/png");
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
+        DetailsService service = new(source, store, new ExpiredDownload(), clock);
+
+        await store.CacheAsync(source.Site, "id", "/avatar", new AvatarDownload(image, false), clock.Now.AddDays(-1), ct);
+
+        // Act
+        Avatar? result = await service.AvatarAsync(admin, "id", ct);
+
+        // Assert
+        Assert.Same(image, result);
+        AvatarSource? saved = await store.FindAsync(source.Site, "id", ct);
+        Assert.NotNull(saved);
+        Assert.True(saved.Retry);
+        Assert.Equal(clock.Now, saved.Checked);
+    }
+
+    /// <summary>Имитирует отмену загрузки по внутреннему тайм-ауту без отмены запроса страницы.</summary>
+    private class ExpiredDownload : IAvatarReader
+    {
+        /// <inheritdoc />
+        public Task<AvatarDownload> LoadAsync(string url, CancellationToken ct)
+        {
+            return Task.FromCanceled<AvatarDownload>(new CancellationToken(true));
+        }
+    }
+
     /// <summary>Управляет границей срока кэша.</summary>
     private class Clock : TimeProvider
     {

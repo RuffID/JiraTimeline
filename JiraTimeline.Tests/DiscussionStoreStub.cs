@@ -10,6 +10,7 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
     public IReadOnlyCollection<JiraUser> Authors { get; private set; } = [];
     public string Text { get; private set; } = "Старый";
     public bool Concurrent { get; init; }
+    public bool Removed { get; set; }
 
     /// <inheritdoc />
     public Task<string?> ProjectIdAsync(string site, string key, CancellationToken ct)
@@ -37,7 +38,7 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
     /// <inheritdoc />
     public Task<string?> CommentAsync(string site, string key, string id, CancellationToken ct)
     {
-        if (id == "1")
+        if (id == "1" && !Removed)
         {
             return Task.FromResult<string?>(Text);
         }
@@ -53,7 +54,7 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
             Text = "Из импорта";
         }
 
-        if (Text != previous)
+        if (Removed || Text != previous)
         {
             return Task.FromResult(false);
         }

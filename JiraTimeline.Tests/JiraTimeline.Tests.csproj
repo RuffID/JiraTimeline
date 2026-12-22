@@ -8,10 +8,8 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
   <Import Project="..\libs\JiraTimeline.Dependencies.props" />
+  <Import Project="..\JiraTimeline.Testing.props" />
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
-    <PackageReference Include="xunit.v3" Version="3.2.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="..\JiraTimeline\JiraTimeline.csproj" />
   </ItemGroup>
 </Project>

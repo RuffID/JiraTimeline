@@ -1,0 +1,212 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ElementStub, installDom, replaceGlobal } from "./dom.mts";
+import { bindCatalogs, showCatalogs } from "../../artifacts/frontend/ui/catalog.js";
+import { bindCalendar } from "../../artifacts/frontend/ui/calendar.js";
+import { bindChoices, refreshChoices } from "../../artifacts/frontend/ui/choices.js";
+import { bindDialogs } from "../../artifacts/frontend/ui/dialogs.js";
+import { resizeColumns } from "../../artifacts/frontend/ui/columns.js";
+import { monthPeriod } from "../../artifacts/frontend/state/range.js";
+import { renderHelpTooltip } from "../../artifacts/frontend/shared/helpTooltip.js";
+
+function runTimer(timers, delay: number) {
+    assert.equal(timers.size, 1);
+    const [[id, timer]] = timers;
+    assert.equal(timer.delay, delay);
+    timers.delete(id);
+    return timer.run();
+}
+
+test("при смене версии открытый справочник повторяет поиск и игнорирует старый ответ", async t => {
+    const { field, timers } = installDom(t);
+    const old = Promise.withResolvers();
+    const calls = [];
+    const catalogs = [{ label: "Люди", title: "Участники", remote: "user", count: 1 }];
+    bindCatalogs(async (...args) => {
+        calls.push(args);
+        if (calls.length === 1) return old.promise;
+        return { count: 1, items: [{ key: "u", name: "Alex", active: false }] };
+    });
+    showCatalogs(catalogs, "v1", []);
+    const strip = field("catalog-strip");
+    strip.onclick({ target: strip.children[0] });
+    const first = runTimer(timers, 0);
+    const search = field("catalog-search");
+    search.value = " AL ";
+    search.oninput();
+    search.value = " ALEX ";
+    search.oninput();
+    assert.equal(timers.size, 1);
+
+    showCatalogs(catalogs, "v2", [{ id: "u", assigned: 3, logs: 2 }]);
+    await runTimer(timers, 0);
+    old.resolve({ count: 1, items: [{ key: "x", name: "Old" }] });
+    await first;
+
+    assert.deepEqual(calls, [["user", "", 0, "v1"], ["user", "alex", 0, "v2"]]);
+    const text = field("catalog-list").textContent;
+    assert.match(text, /Alex/);
+    assert.doesNotMatch(text, /Old/);
+    assert.match(text, /Неактивен в Jira/);
+    assert.match(text, /Списаний · 2/);
+    assert.equal(field("catalog-count").textContent, "1 из 1");
+    assert.equal(field("catalog-more").hidden, true);
+    field("catalog").close();
+    assert.equal(field("catalog-list").children.length, 0);
+    assert.equal(search.oninput, null);
+});
+
+test("перетаскивание не открывает справочник, локальный поиск не обращается к серверу", async t => {
+    const { field, timers } = installDom(t);
+    const fetch = t.mock.fn();
+    bindCatalogs(fetch);
+    showCatalogs([{ title: "Проекты", label: "Проекты", count: 1,
+        items: () => [{ kind: "project", key: "DEV", name: "Development" }] }], "v3", []);
+    const strip = field("catalog-strip");
+    const click = () => strip.onclick({ target: strip.children[0], detail: 1 });
+
+    strip.onpointerdown({ button: 0, pointerType: "mouse", clientX: 40, pointerId: 7 });
+    strip.onpointermove({ pointerId: 7, buttons: 1, clientX: 20 });
+    strip.onpointerup();
+    click();
+    assert.equal(strip.scrollLeft, 20);
+    assert.equal(field("catalog").open, false);
+    click();
+    await runTimer(timers, 0);
+    assert.match(field("catalog-list").textContent, /Development/);
+    field("catalog-search").value = "missing";
+    field("catalog-search").oninput();
+    await runTimer(timers, 0);
+    assert.match(field("catalog-list").textContent, /Ничего не найдено/);
+    assert.equal(fetch.mock.callCount(), 0);
+    field("catalog").close();
+});
+
+test("календарь откатывает ошибочный интервал без запроса и переходит через границу года", t => {
+    const { field } = installDom(t);
+    let range = monthPeriod(2024, 1);
+    const apply = t.mock.fn(value => { range = value; });
+    bindCalendar(() => range, apply);
+    assert.equal(field("until").value, "2024-02-29");
+
+    field("from").value = "2024-03-01";
+    field("from").onchange();
+    assert.equal(field("from").value, "2024-02-01");
+    assert.match(field("until").reported, /Неверные границы/);
+    assert.equal(apply.mock.callCount(), 0);
+    field("prev-month").onclick();
+    field("prev-month").onclick();
+    assert.equal(field("from").value, "2023-12-01");
+    field("next-year").onclick();
+    field("next-month").onclick();
+    assert.equal(field("until").value, "2025-01-31");
+    assert.equal(apply.mock.callCount(), 4);
+});
+
+test("изменение ширины стрелкой и мышью учитывает минимальную ширину и захваченный указатель", t => {
+    const { field } = installDom(t);
+    const grid = field("grid");
+    const cell = grid.child("div");
+    cell.dataset.column = "summary";
+    const widths = {};
+    const save = t.mock.fn();
+    resizeColumns(grid, "boardTasks", widths, save);
+    const [grip] = cell.children;
+
+    grip.onkeydown({ key: "ArrowRight", preventDefault() {} });
+    assert.equal(widths.summary, 210);
+    grip.onpointerdown({ isPrimary: true, button: 0, pointerId: 5, clientX: 200, preventDefault() {} });
+    grip.onpointermove({ pointerId: 4, clientX: 0 });
+    assert.equal(widths.summary, 210);
+    grip.onpointermove({ pointerId: 5, clientX: 0 });
+    assert.equal(save.mock.callCount(), 1);
+    grip.onlostpointercapture();
+
+    assert.equal(widths.summary, 132);
+    assert.equal(grid.style["--name-width"], "132px");
+    assert.equal(grip.attributes.get("aria-valuenow"), "132");
+    assert.equal(save.mock.callCount(), 2);
+    assert.equal(grip.onpointermove, null);
+});
+
+test("поиск вариантов пропускает отключённые элементы, Enter выбирает найденный проект", t => {
+    const { document, field } = installDom(t);
+    replaceGlobal(t, "innerHeight", 600);
+    replaceGlobal(t, "innerWidth", 900);
+    replaceGlobal(t, "HTMLElement", class { showPopover() {} });
+    const select = field("project");
+    select.id = "project";
+    select.name = "Проект";
+    const a = new Option("Alpha", "A");
+    const b = new Option("Beta", "B");
+    const removed = new Option("Beta Old", "X");
+    removed.disabled = true;
+    select.replaceChildren(a, b, removed);
+    select.selectedOptions = [a];
+    const changed = t.mock.fn();
+    select.addEventListener("change", changed);
+    let trigger, popup;
+    select.after = (...nodes) => { [trigger, popup] = nodes; };
+    t.mock.method(document, "querySelectorAll", () => [select]);
+    bindChoices();
+    refreshChoices();
+    assert.equal(trigger.title, "Alpha");
+    const [, search, list] = popup.children;
+    popup.matches = () => popup.open;
+    popup.hidePopover = () => { popup.open = false; };
+    list.querySelector = () => null;
+    popup.open = true;
+    popup.dispatchEvent(new Event("toggle"));
+
+    search.value = " beT ";
+    search.oninput();
+    assert.equal(list.children.length, 1);
+    popup.onkeydown({ key: "Enter" });
+
+    assert.equal(select.value, "B");
+    assert.equal(changed.mock.callCount(), 1);
+    assert.equal(popup.open, false);
+    assert.equal(document.activeElement, trigger);
+});
+
+test("меню расположения запоминает выбор, Escape сначала закрывает меню", t => {
+    const { field, document } = installDom(t);
+    const drawer = field("drawer");
+    const center = field("center");
+    center.dataset.place = "center";
+    field("layout-options").hidden = true;
+    const save = t.mock.fn();
+    bindDialogs(false, save);
+
+    field("layout").onclick();
+    const event = new Event("cancel", { cancelable: true });
+    drawer.oncancel(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(field("layout-options").hidden, true);
+    assert.equal(document.activeElement, field("layout"));
+    center.onclick();
+    assert.equal(drawer.classList.contains("centered"), true);
+    assert.deepEqual(save.mock.calls[0].arguments, [true]);
+});
+
+test("подсказка открывается с задержкой, закрепляется и закрывается по Escape", t => {
+    const { document, timers } = installDom(t);
+    const host = new ElementStub();
+    const trigger = renderHelpTooltip(host, { title: "Период", text: [
+        "Данные", [{ text: "С начала", bold: true }, " месяца ", { text: "Подробнее", href: "/help" }]
+    ] });
+
+    trigger.dispatchEvent(new Event("mouseenter"));
+    assert.equal(document.body.children.length, 0);
+    runTimer(timers, 500);
+    assert.match(document.body.textContent, /С начала месяца Подробнее/);
+    trigger.dispatchEvent(new Event("click"));
+    trigger.dispatchEvent(new Event("mouseleave"));
+    runTimer(timers, 150);
+    assert.equal(trigger.attributes.get("aria-expanded"), "true");
+    trigger.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+
+    assert.equal(trigger.attributes.get("aria-expanded"), "false");
+    assert.equal(document.body.children.length, 0);
+    assert.equal(timers.size, 0);
+});

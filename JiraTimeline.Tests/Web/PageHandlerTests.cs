@@ -1,0 +1,253 @@
+using System.Text.Json;
+using JiraTimeline.Application.Models;
+using JiraTimeline.Pages;
+using Microsoft.AspNetCore.Mvc;
+using Xunit;
+
+namespace JiraTimeline.Tests.Web;
+
+/// <summary>Проверяет доступ, входные параметры и HTTP-ответы прикладных обработчиков отчёта.</summary>
+public class PageHandlerTests
+{
+    private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
+    private readonly DateTimeOffset _start = new(2026, 6, 1, 0, 0, 0, TimeSpan.FromHours(3));
+
+    /// <summary>Проверяет все операции для гостя и пользователя без прав администратора.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("visitor")]
+    public async Task DeniesReadsAndCommandsWithoutSideEffects(string? identity)
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>(identity);
+        Guid version = Guid.NewGuid();
+
+        // Act
+        IActionResult initial = page.OnGet();
+        JsonElement session = Data(page.OnGetSession());
+        JsonResult[] results =
+        [
+            await page.OnGetReportAsync(_start, _start.AddDays(1), true, 0, version, _ct),
+            await page.OnGetCatalogAsync("user", null, 0, version, _ct),
+            await page.OnGetStatusAsync(_ct),
+            await page.OnGetScheduleAsync(_ct),
+            await page.OnPostScheduleAsync(true, "11:30", _ct),
+            await page.OnGetCommentAsync("ABC-1", "1", _ct),
+            await page.OnPostRefreshCommentAsync("ABC-1", "1", _ct),
+            await page.OnGetCommentsAsync("ABC-1", 0, _ct),
+            page.OnPostSync(),
+            await page.OnPostRestoreAsync(version, _ct),
+            await page.OnPostLogoutAsync()
+        ];
+        IActionResult[] images =
+        [
+            await page.OnGetTypeIconAsync("10001", _ct),
+            await page.OnGetProjectIconAsync("EMPTY", _ct),
+            await page.OnGetAttachmentAsync("ABC-1", "photo.png", _ct),
+            await page.OnGetAvatarAsync("u", _ct)
+        ];
+
+        // Assert
+        Assert.Equal("/Login", Assert.IsType<RedirectToPageResult>(initial).PageName);
+        Assert.False(session.GetProperty("authenticated").GetBoolean());
+        Assert.All(results, result => Error(result, 401));
+        Assert.All(images, image => Assert.IsType<NotFoundResult>(image));
+        Assert.Empty(setup.Transport.Paths);
+        Assert.Empty(setup.Reports.Reads);
+        Assert.Empty(setup.Reports.Searches);
+        Assert.False(setup.Queue.Current().Running);
+        Assert.False(setup.Schedule.Enabled);
+        Assert.Equal("Старый", setup.Details.Text);
+    }
+
+    /// <summary>Проверяет UTC, текущую версию и различие между пустым и отсутствующим справочником.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstPageLoadsMissingCatalogOnce(bool missing)
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        Guid version = Guid.NewGuid();
+        Report report = new("https://example.atlassian.net", null, [], []) { Version = version };
+
+        if (missing)
+        {
+            report = report with { Projects = null };
+        }
+
+        setup.Reports.Saved = report;
+
+        // Act
+        JsonElement session = Data(page.OnGetSession());
+        JsonElement result = Data(await page.OnGetReportAsync(_start, _start.AddDays(1), false, 0, Guid.Empty, _ct));
+        JsonElement state = Data(await page.OnGetStatusAsync(_ct));
+
+        // Assert
+        Assert.True(session.GetProperty("authenticated").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(session.GetProperty("token").GetString()));
+        Assert.Equal(version, result.GetProperty("version").GetGuid());
+        Assert.Equal(version, state.GetProperty("version").GetGuid());
+        Assert.Equal(missing, setup.Queue.Current().ProjectsOnly);
+        Assert.Equal(missing, setup.Queue.Current().Running);
+        ReportWindow? window = Assert.Single(setup.Reports.Reads);
+        Assert.NotNull(window);
+        Assert.Equal(TimeSpan.Zero, window.Start.Offset);
+        Assert.Equal(_start.UtcDateTime, window.Start.UtcDateTime);
+        Assert.Equal(_start.AddDays(1).UtcDateTime, window.End.UtcDateTime);
+        Assert.False(window.Done);
+    }
+
+    /// <summary>Некорректный диапазон или ошибка привязки формы не вызывают чтение и запись.</summary>
+    [Fact]
+    public async Task InvalidInputStopsBeforeStorage()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        Guid version = Guid.Empty;
+
+        // Act
+        JsonResult empty = await page.OnGetReportAsync(_start, _start, true, 0, version, _ct);
+        JsonResult negative = await page.OnGetReportAsync(_start, _start.AddDays(1), true, -1, version, _ct);
+        JsonResult kind = await page.OnGetCatalogAsync("unknown", null, 0, version, _ct);
+        JsonResult offset = await page.OnGetCatalogAsync("log", null, -1, version, _ct);
+        page.ModelState.AddModelError("input", "invalid");
+        JsonResult date = await page.OnGetReportAsync(_start, _start.AddDays(1), true, 0, version, _ct);
+        JsonResult schedule = await page.OnPostScheduleAsync(true, "12:45", _ct);
+
+        // Assert
+        Assert.All(new[] { empty, negative, kind, offset, date, schedule }, item => Error(item, 400));
+        Assert.Empty(setup.Reports.Reads);
+        Assert.Empty(setup.Reports.Searches);
+        Assert.False(setup.Schedule.Enabled);
+        Assert.False(setup.Queue.Current().Running);
+    }
+
+    /// <summary>Устаревшие страницы, справочники и запрос восстановления не меняют очередь.</summary>
+    [Fact]
+    public async Task RejectsStaleVersionAndQueuesOnlyConfirmedRestore()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        Guid version = Guid.NewGuid();
+        Guid stale = Guid.NewGuid();
+        setup.Reports.Saved = new Report("https://example.atlassian.net", null, [], null) { Version = version };
+
+        // Act
+        JsonResult next = await page.OnGetReportAsync(_start, _start.AddDays(1), true, 500, stale, _ct);
+        JsonResult oldCatalog = await page.OnGetCatalogAsync("issue", "  ABC  ", 60, stale, _ct);
+        JsonElement current = Data(await page.OnGetCatalogAsync("user", null, 0, version, _ct));
+        JsonResult rejected = await page.OnPostRestoreAsync(stale, _ct);
+
+        // Assert
+        Error(next, 409);
+        Error(oldCatalog, 409);
+        Error(rejected, 409);
+        Assert.Equal(0, current.GetProperty("count").GetInt32());
+        Assert.Equal([("issue", "ABC", 60), ("user", "", 0)], setup.Reports.Searches);
+        Assert.False(setup.Queue.Current().Running);
+
+        // Act
+        JsonResult accepted = await page.OnPostRestoreAsync(version, _ct);
+        JsonResult conflict = page.OnPostSync();
+
+        // Assert
+        Assert.True(Data(accepted).GetProperty("running").GetBoolean());
+        Error(conflict, 409);
+        Assert.Equal(version, setup.Queue.Current().RestoreVersion);
+    }
+
+    /// <summary>Проверяет сохранение и последующее чтение времени запуска на границах суток.</summary>
+    [Theory]
+    [InlineData("00:00")]
+    [InlineData("23:59")]
+    public async Task RoundTripsSchedule(string time)
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonElement saved = Data(await page.OnPostScheduleAsync(true, time, _ct));
+        JsonElement result = Data(await page.OnGetScheduleAsync(_ct));
+
+        // Assert
+        Assert.True(saved.GetProperty("enabled").GetBoolean());
+        Assert.Equal(time, result.GetProperty("time").GetString());
+        Assert.True(result.GetProperty("enabled").GetBoolean());
+    }
+
+    /// <summary>Проверяет отсутствие записи при некорректном ответе Jira и при недоступном списании.</summary>
+    [Fact]
+    public async Task FailedDiscussionKeepsStoredComment()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonResult missing = await page.OnGetCommentAsync("ABC-1", "2", _ct);
+        JsonResult issue = await page.OnGetCommentsAsync("ABC-2", 0, _ct);
+        JsonResult refresh = await page.OnPostRefreshCommentAsync("ABC-1", "1", _ct);
+        JsonElement stored = Data(await page.OnGetCommentAsync("ABC-1", "1", _ct));
+
+        // Assert
+        Error(missing, 404);
+        Error(issue, 404);
+        Error(refresh, 502);
+        Assert.Equal("Старый", stored.GetString());
+        Assert.Equal("/rest/api/3/issue/ABC-1/worklog/1", Assert.Single(setup.Transport.Paths));
+    }
+
+    /// <summary>Проверяет выдачу двоичных данных без интерпретации содержимого как HTML.</summary>
+    [Fact]
+    public async Task ReturnsProtectedImages()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        await setup.Details.SaveAuthorsAsync("https://example.atlassian.net",
+            [new JiraUser("u", "Alex", "/avatar")], _ct);
+
+        // Act
+        IActionResult type = await page.OnGetTypeIconAsync("10001", _ct);
+        IActionResult project = await page.OnGetProjectIconAsync("EMPTY", _ct);
+        IActionResult avatar = await page.OnGetAvatarAsync("u", _ct);
+
+        // Assert
+        Assert.All(new[] { type, project, avatar }, action =>
+        {
+            FileContentResult image = Assert.IsType<FileContentResult>(action);
+            Assert.Equal("image/png", image.ContentType);
+            Assert.Equal(setup.Transport.Bytes, image.FileContents);
+        });
+        Assert.Equal("nosniff", page.Response.Headers.XContentTypeOptions.ToString());
+        Assert.Equal("default-src 'none'; sandbox", page.Response.Headers.ContentSecurityPolicy.ToString());
+        Assert.Equal(3, setup.Transport.Paths.Count);
+    }
+
+    /// <summary>Извлекает данные успешного JSON-ответа с настройками сериализации веб-приложения.</summary>
+    private static JsonElement Data(JsonResult result)
+    {
+        Assert.Null(result.StatusCode);
+        JsonElement body = JsonSerializer.SerializeToElement(result.Value, JsonSerializerOptions.Web);
+        Assert.True(body.GetProperty("success").GetBoolean());
+
+        return body.GetProperty("data");
+    }
+
+    /// <summary>Проверяет статус, сообщение об ошибке и отсутствие данных в ответе.</summary>
+    private static void Error(JsonResult result, int status)
+    {
+        JsonElement body = JsonSerializer.SerializeToElement(result.Value, JsonSerializerOptions.Web);
+
+        Assert.Equal(status, result.StatusCode);
+        Assert.False(body.GetProperty("success").GetBoolean());
+        Assert.False(string.IsNullOrEmpty(body.GetProperty("message").GetString()));
+        Assert.False(body.TryGetProperty("data", out _));
+    }
+}

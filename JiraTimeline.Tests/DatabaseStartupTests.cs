@@ -108,6 +108,52 @@ public class DatabaseStartupTests
         Assert.Equal(expected, string.Join(",", operations.Steps));
     }
 
+    /// <summary>Предварительная отмена предотвращает все обращения к проверке версии и миграциям.</summary>
+    [Fact]
+    public async Task CancellationPreventsStartup()
+    {
+        // Arrange
+        Operations operations = new();
+        await using ServiceProvider services = BuildServices(operations);
+        IHostedService startup = services.GetRequiredService<IHostedService>();
+        CancellationToken cancelled = new(true);
+
+        // Act
+        Exception? error = await Record.ExceptionAsync(() => startup.StartAsync(cancelled));
+        await startup.StopAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.IsType<OperationCanceledException>(error);
+        Assert.Empty(operations.Steps);
+    }
+
+    /// <summary>Сбой проверки версии останавливает запуск без раскрытия внутренних сообщений.</summary>
+    [Theory]
+    [InlineData(true, "Проверьте доступ")]
+    [InlineData(false, "Подготовка PostgreSQL не завершена")]
+    public async Task HidesDetectionFailure(bool postgres, string expected)
+    {
+        // Arrange
+        Operations operations = new();
+        Exception cause = new IOException("fixture-private");
+
+        if (postgres)
+        {
+            cause = new PostgresException("fixture-private", "ERROR", "ERROR", "28000");
+        }
+
+        await using ServiceProvider services = BuildServices(operations, cause);
+        IHostedService startup = services.GetRequiredService<IHostedService>();
+
+        // Act
+        Exception? error = await Record.ExceptionAsync(() => startup.StartAsync(TestContext.Current.CancellationToken));
+
+        // Assert
+        Assert.Contains(expected, Assert.IsType<InvalidOperationException>(error).Message);
+        Assert.DoesNotContain("fixture-private", error.ToString());
+        Assert.Empty(operations.Steps);
+    }
+
     /// <summary>Явное решение администратора о проверке TLS не переопределяется.</summary>
     [Fact]
     public void KeepsExplicitConnectionSettings()
@@ -123,13 +169,16 @@ public class DatabaseStartupTests
     }
 
     /// <summary>Не допускает сохранения резервной копии в публичной части приложения.</summary>
-    [Fact]
-    public void RejectsPublicBackupDirectory()
+    [Theory]
+    [InlineData("wwwroot/data")]
+    [InlineData("Backups/../wwwroot")]
+    [InlineData(" ")]
+    public void RejectsPublicBackupDirectory(string path)
     {
         // Arrange
         DatabaseMaintenanceOptions settings = new()
         {
-            BackupDirectory = "wwwroot/data"
+            BackupDirectory = path
         };
 
         // Act
@@ -140,7 +189,7 @@ public class DatabaseStartupTests
     }
 
     /// <summary>Использует только параметры теста и существующий каталог сборки. Хост не запускается.</summary>
-    private static ServiceProvider BuildServices(Operations? operations = null)
+    private static ServiceProvider BuildServices(Operations? operations = null, Exception? detectionFailure = null)
     {
         Dictionary<string, string?> values = new()
         {
@@ -152,7 +201,7 @@ public class DatabaseStartupTests
         services.AddLogging();
         services.AddStorage(config, AppContext.BaseDirectory);
         services.RemoveAll<IPostgresTools>();
-        services.AddSingleton<IPostgresTools>(new FakeTools());
+        services.AddSingleton<IPostgresTools>(new FakeTools(detectionFailure));
         if (operations is not null)
         {
             services.RemoveAll<IDatabaseMaintenanceProvider<TimelineContext>>();
@@ -166,11 +215,16 @@ public class DatabaseStartupTests
     }
 
     /// <summary>Исключает любые обращения к Npgsql и клиентским утилитам при проверках DI.</summary>
-    private class FakeTools : IPostgresTools
+    private class FakeTools(Exception? failure) : IPostgresTools
     {
         /// <inheritdoc />
         public Task<DumpOptions> DetectAsync(string directory, CancellationToken ct)
         {
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
             DumpOptions options = new(Path.Combine(directory, "unused"), directory, "18", TimeSpan.FromSeconds(30));
             return Task.FromResult(options);
         }
