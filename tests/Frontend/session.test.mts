@@ -9,8 +9,14 @@ test("вход требует токен, разблокирует форму п
     let resets = 0;
     form.reset = () => resets++;
     let token = "";
+    let rememberMe = false;
     replaceGlobal(t, "FormData", class extends FormData {
-        constructor() { super(); this.set("__RequestVerificationToken", token); }
+        constructor(source) {
+            super();
+            assert.equal(source, form);
+            this.set("__RequestVerificationToken", token);
+            if (rememberMe) this.set("rememberMe", "true");
+        }
     });
     const replies = [failure(401, "Нет доступа"), success("bootstrap")];
     const fetch = t.mock.method(globalThis, "fetch", async () => replies.shift());
@@ -33,13 +39,16 @@ test("вход требует токен, разблокирует форму п
     assert.equal(field("signin").disabled, false);
     assert.equal(resets, 0);
     assert.deepEqual(redirects, []);
+    assert.equal(fetch.mock.calls[0].arguments[1].body.has("rememberMe"), false);
 
+    rememberMe = true;
     submit();
     await flush();
     assert.equal(fetch.mock.callCount(), 2);
     const [url, options] = fetch.mock.calls[1].arguments;
     assert.equal(url, "?handler=Login");
     assert.equal(options.headers["X-CSRF-TOKEN"], token);
+    assert.equal(options.body.get("rememberMe"), "true");
     assert.equal(resets, 1);
     assert.deepEqual(redirects, ["/dashboard"]);
 });

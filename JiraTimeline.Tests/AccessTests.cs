@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using JiraTimeline.Hosting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
@@ -14,8 +15,16 @@ using Xunit;
 namespace JiraTimeline.Tests;
 
 /// <summary>Проверяет вход и границу прокси без запуска сайта, сети и чтения рабочего файла.</summary>
-public class AccessTests
+public class AccessTests : IDisposable
 {
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory();
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _root.Delete(recursive: true);
+    }
+
     /// <summary>Невалидная правка не меняет сессию, действительная отзывает даже старую пару после возврата.</summary>
     [Fact]
     public void RotatesOnlyValidCredentials()
@@ -24,7 +33,8 @@ public class AccessTests
         ConfigurationFile file = new();
         string first = new('a', 15);
         file.Change(first);
-        using AdminCredentials credentials = new(file, NullLogger<AdminCredentials>.Instance);
+        AdminSessionVersions versions = new(_root, new EphemeralDataProtectionProvider());
+        using AdminCredentials credentials = new(file, versions, NullLogger<AdminCredentials>.Instance);
         ClaimsPrincipal original = Ticket(credentials);
 
         // Act
@@ -62,9 +72,10 @@ public class AccessTests
         // Arrange
         ConfigurationFile file = new();
         file.Change("short");
+        AdminSessionVersions versions = new(_root, new EphemeralDataProtectionProvider());
 
         // Act
-        Exception? error = Record.Exception(() => new AdminCredentials(file, NullLogger<AdminCredentials>.Instance));
+        Exception? error = Record.Exception(() => new AdminCredentials(file, versions, NullLogger<AdminCredentials>.Instance));
 
         // Assert
         Assert.IsType<InvalidOperationException>(error);

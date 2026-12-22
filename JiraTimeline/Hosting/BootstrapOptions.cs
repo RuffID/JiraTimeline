@@ -5,7 +5,7 @@ public class BootstrapOptions
 {
     public string Login { get; set; } = "";
     public string Password { get; set; } = "";
-    public string Version { get; } = Guid.NewGuid().ToString("N");
+    public string Version { get; internal set; } = "";
 
     /// <summary>Проверяет пригодность пары для формы входа до переключения сеансов.</summary>
     public bool IsValid()

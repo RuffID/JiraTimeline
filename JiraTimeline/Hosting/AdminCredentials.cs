@@ -10,6 +10,7 @@ public class AdminCredentials : IDisposable
     public const string VERSION_CLAIM = "credentials-version";
     private const string INVALID = "Проверьте Bootstrap. Логин от 1 до 200 символов, пароль от 15 символов и отличается от логина.";
     private readonly ILogger<AdminCredentials> _logger;
+    private readonly AdminSessionVersions _versions;
     private readonly IDisposable _watch;
     private readonly Lock _gate = new();
     private volatile BootstrapOptions _value;
@@ -17,34 +18,46 @@ public class AdminCredentials : IDisposable
     public BootstrapOptions Value => _value;
 
     /// <summary>Проверяет исходный файл и наблюдает только за закрытой конфигурацией узла.</summary>
-    public AdminCredentials(IFileProvider files, ILogger<AdminCredentials> logger)
+    public AdminCredentials(IFileProvider files, AdminSessionVersions versions, ILogger<AdminCredentials> logger)
     {
         _logger = logger;
+        _versions = versions;
         _value = new BootstrapOptions();
         const string PATH = "Config/config.json";
         _watch = ChangeToken.OnChange(() => files.Watch(PATH), Reload);
-        Reload();
-        if (!_value.IsValid())
+        try
+        {
+            Reload();
+            if (!_value.IsValid())
+            {
+                throw new InvalidOperationException(INVALID);
+            }
+        }
+        catch
         {
             _watch.Dispose();
-            throw new InvalidOperationException(INVALID);
+            throw;
         }
 
         void Reload()
         {
             lock (_gate)
             {
+                BootstrapOptions? next;
                 try
                 {
                     using Stream stream = files.GetFileInfo(PATH).CreateReadStream();
                     using ConfigurationRoot config = (ConfigurationRoot)new ConfigurationBuilder().AddJsonStream(stream).Build();
-                    TryChange(config.GetSection("Bootstrap").Get<BootstrapOptions>());
+                    next = config.GetSection("Bootstrap").Get<BootstrapOptions>();
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                     or FormatException or InvalidOperationException or System.Text.Json.JsonException)
                 {
                     _logger.LogError("Не удалось прочитать Bootstrap. Тип ошибки {Kind}", error.GetType().Name);
+                    return;
                 }
+
+                TryChange(next);
             }
         }
     }
@@ -63,8 +76,14 @@ public class AdminCredentials : IDisposable
             return;
         }
 
+        bool initial = !_value.IsValid();
+        next.Version = _versions.Resolve(next, initial);
         _value = next;
-        _logger.LogInformation("Применены реквизиты администратора. Старые сеансы отозваны.");
+
+        if (!initial)
+        {
+            _logger.LogInformation("Administrator credentials changed. Previous sessions revoked.");
+        }
     }
 
     /// <summary>Отсекает билеты предыдущей пары, в том числе после возврата старого пароля.</summary>

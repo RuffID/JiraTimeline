@@ -10,12 +10,13 @@ using Microsoft.Extensions.Options;
 namespace JiraTimeline.Hosting;
 
 /// <summary>Вход одного администратора без базы пользователей и ролей.</summary>
-public class AdminSession(IOptions<BootstrapOptions> credentials, ILogger<AdminSession> logger)
+public class AdminSession(IOptions<BootstrapOptions> credentials, ILogger<AdminSession> logger, TimeProvider clock)
 {
     private const string SCHEME = CookieAuthenticationDefaults.AuthenticationScheme;
 
     /// <summary>Проверяет обе части пары без записи ввода в журнал.</summary>
-    public async Task<ServiceResult<string>> LoginAsync(HttpContext context, string? login, string? password)
+    public async Task<ServiceResult<string>> LoginAsync(
+        HttpContext context, string? login, string? password, bool rememberMe = false)
     {
         BootstrapOptions current = credentials.Value;
         bool correctLogin = Same(current.Login, login);
@@ -28,7 +29,19 @@ public class AdminSession(IOptions<BootstrapOptions> credentials, ILogger<AdminS
 
         ClaimsIdentity identity = new([new Claim(ClaimTypes.NameIdentifier, "bootstrap"),
             new Claim(AdminCredentials.VERSION_CLAIM, current.Version)], SCHEME);
-        await context.SignInAsync(SCHEME, new ClaimsPrincipal(identity));
+        AuthenticationProperties properties = new()
+        {
+            IsPersistent = rememberMe,
+            AllowRefresh = rememberMe
+        };
+        if (!rememberMe)
+        {
+            DateTimeOffset issued = clock.GetUtcNow();
+            properties.IssuedUtc = issued;
+            properties.ExpiresUtc = issued.AddHours(8);
+        }
+
+        await context.SignInAsync(SCHEME, new ClaimsPrincipal(identity), properties);
         logger.LogInformation("Администратор вошёл в систему");
         return ServiceResult<string>.Success("bootstrap");
     }

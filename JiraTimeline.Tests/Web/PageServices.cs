@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Application.Publishing;
@@ -25,25 +26,35 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
     private readonly AsyncServiceScope _scope;
     private readonly List<AsyncServiceScope> _requests = [];
     private readonly ConfigurationManager _config;
+    private readonly DirectoryInfo? _temporaryRoot;
 
     public ReportStoreStub Reports { get; } = new();
     public DiscussionStoreStub Details { get; } = new();
     public ImageClient Transport { get; }
+    public IconStoreStub Clock { get; } = new();
     public DailySchedule Schedule { get; private set; } = new(false, new TimeOnly(3, 0), null);
     public DateOnly? Attempt { get; private set; }
     public IServiceProvider Services => _scope.ServiceProvider;
     public SyncQueue Queue => Services.GetRequiredService<SyncQueue>();
 
-    /// <summary>Собирает контейнер с проверкой областей жизни, тестовой конфигурацией и ключами в памяти.</summary>
-    public PageServices(bool replaceStores = true, ImageClient? transport = null)
+    /// <summary>Изолирует файлы узла во временном каталоге, который можно сохранить между запусками.</summary>
+    public PageServices(bool replaceStores = true, ImageClient? transport = null,
+        DirectoryInfo? root = null, string password = "synthetic-password", string environment = "Production")
     {
         Transport = transport ?? new ImageClient();
+        if (root is null)
+        {
+            _temporaryRoot = Directory.CreateTempSubdirectory();
+            root = _temporaryRoot;
+        }
+
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
         {
             ApplicationName = typeof(SiteRegistration).Assembly.GetName().Name,
-            ContentRootPath = AppContext.BaseDirectory
+            EnvironmentName = environment,
+            ContentRootPath = root.FullName
         });
-        Settings files = new();
+        Settings files = new(password);
         builder.Environment.ContentRootFileProvider = files;
         _config = builder.Configuration;
         _config.Sources.Clear();
@@ -51,7 +62,11 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
         builder.AddTimeline();
 
         IServiceCollection services = builder.Services;
-        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        if (_temporaryRoot is not null)
+        {
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        }
+
         services.RemoveAll<IPostgresTools>();
         services.AddScoped<IPostgresTools>(_ => throw new InvalidOperationException("Обслуживание запрещено."));
 
@@ -63,7 +78,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
             services.AddSingleton<IDetailStore>(Details);
             services.AddSingleton<IUserStore>(Details);
             services.AddSingleton<IIconStore, IconStoreStub>();
-            services.AddSingleton<TimeProvider>(new IconStoreStub());
+            services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<IHttpClientFactory>(Transport);
         }
 
@@ -128,14 +143,15 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
         await _provider.DisposeAsync();
         ((IDisposable)_config).Dispose();
         Transport.Dispose();
+        _temporaryRoot?.Delete(recursive: true);
     }
 
     /// <summary>Предоставляет единственный файл конфигурации без доступа к диску.</summary>
-    private class Settings : IFileProvider, IFileInfo
+    private class Settings(string password) : IFileProvider, IFileInfo
     {
-        private const string JSON = """
+        private readonly string _json = $$"""
             {
-              "Bootstrap": { "Login": "demo", "Password": "synthetic-password" },
+              "Bootstrap": { "Login": "demo", "Password": {{JsonSerializer.Serialize(password)}} },
               "Jira": { "Site": "https://Example.atlassian.net", "Email": "demo@example.invalid", "ApiToken": "fake" },
               "ConnectionStrings": { "PostgreSQL": "Host=localhost;Port=5432;Database=offline;Username=fixture;Password=fake" },
               "DatabaseMaintenance": { "BackupDirectory": "unused" }
@@ -143,7 +159,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
             """;
 
         public bool Exists => true;
-        public long Length => Encoding.UTF8.GetByteCount(JSON);
+        public long Length => Encoding.UTF8.GetByteCount(_json);
         public string? PhysicalPath => null;
         public string Name => "config.json";
         public DateTimeOffset LastModified => DateTimeOffset.UnixEpoch;
@@ -152,7 +168,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
         /// <inheritdoc />
         public Stream CreateReadStream()
         {
-            return new MemoryStream(Encoding.UTF8.GetBytes(JSON));
+            return new MemoryStream(Encoding.UTF8.GetBytes(_json));
         }
 
         /// <inheritdoc />

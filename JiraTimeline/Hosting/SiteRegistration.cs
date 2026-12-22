@@ -1,9 +1,13 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading.RateLimiting;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Publishing;
 using JiraTimeline.Infrastructure.Jira;
 using JiraTimeline.Infrastructure.Storage;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Serilog;
 
@@ -29,7 +33,7 @@ public static class SiteRegistration
         services.AddHostedService<SyncWorker>();
         services.AddHostedService<ScheduleWorker>();
 
-        services.AddAdmin();
+        services.AddAdmin(builder.Environment);
         ProxySettings proxy = builder.Configuration.GetSection("ForwardedHeaders").Get<ProxySettings>() ?? new();
         services.AddSingleton(proxy.Build());
     }
@@ -46,11 +50,53 @@ public static class SiteRegistration
         services.AddScoped<ImageService>();
     }
 
-    /// <summary>Короткая серверная сессия и ограничение попыток входа с одного адреса.</summary>
-    private static void AddAdmin(this IServiceCollection services)
+    /// <summary>Сохраняет ключи и версию сеансов вне статических файлов сайта.</summary>
+    private static void AddSessionProtection(this IServiceCollection services, IWebHostEnvironment environment)
     {
+        string name = environment.EnvironmentName;
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new InvalidOperationException("Недопустимое имя окружения для каталога ключей.");
+        }
+
+        DirectoryInfo directory;
+        if (OperatingSystem.IsWindows())
+        {
+            directory = new DirectoryInfo(Path.Combine(environment.ContentRootPath, "keys-windows", name));
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            SecurityIdentifier user = identity.User ?? throw new InvalidOperationException("Не определён владелец ключей.");
+            DirectorySecurity permissions = new();
+            permissions.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            permissions.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            directory.Create(permissions);
+        }
+        else
+        {
+            const UnixFileMode OWNER_ONLY = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            directory = Directory.CreateDirectory(Path.Combine(environment.ContentRootPath, "keys-linux", name), OWNER_ONLY);
+            directory.UnixFileMode = OWNER_ONLY;
+        }
+
+        IDataProtectionBuilder protection = services.AddDataProtection()
+            .SetApplicationName($"JiraTimeline.{name}")
+            .PersistKeysToFileSystem(directory);
+        if (OperatingSystem.IsWindows())
+        {
+            protection.ProtectKeysWithDpapi();
+        }
+
+        services.AddSingleton(provider => new AdminSessionVersions(
+            directory, provider.GetRequiredService<IDataProtectionProvider>()));
+    }
+
+    /// <summary>Настраивает вход администратора и ограничение попыток с одного адреса.</summary>
+    private static void AddAdmin(this IServiceCollection services, IWebHostEnvironment environment)
+    {
+        services.AddSessionProtection(environment);
         services.AddSingleton(provider => new AdminCredentials(
             provider.GetRequiredService<IWebHostEnvironment>().ContentRootFileProvider,
+            provider.GetRequiredService<AdminSessionVersions>(),
             provider.GetRequiredService<ILogger<AdminCredentials>>()));
         services.AddScoped(provider => Options.Create(provider.GetRequiredService<AdminCredentials>().Value));
 
@@ -61,17 +107,21 @@ public static class SiteRegistration
             options.Cookie.HttpOnly = true;
             options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
             options.Cookie.SameSite = SameSiteMode.Strict;
-            options.ExpireTimeSpan = TimeSpan.FromHours(8);
-            options.SlidingExpiration = false;
-            options.Events.OnValidatePrincipal = context =>
+            options.ExpireTimeSpan = TimeSpan.FromDays(14);
+            options.SlidingExpiration = true;
+            options.Events.OnValidatePrincipal = async context =>
             {
                 AdminCredentials current = context.HttpContext.RequestServices.GetRequiredService<AdminCredentials>();
-                if (!current.Current(context.Principal))
+                TimeProvider clock = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+                DateTimeOffset? expires = context.Properties.ExpiresUtc;
+
+                if (!current.Current(context.Principal) || !expires.HasValue || expires <= clock.GetUtcNow())
                 {
                     context.RejectPrincipal();
-                }
 
-                return Task.CompletedTask;
+                    // Обработчик мог запланировать продление до проверки версии.
+                    await context.HttpContext.SignOutAsync(context.Scheme.Name);
+                }
             };
         });
         services.AddAntiforgery(options =>

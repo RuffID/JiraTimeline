@@ -30,7 +30,11 @@
 
 ## Контракт страниц
 
-Корень перенаправляет на `/dashboard`. Обычный запрос страницы без входа ведёт на `/login`. [AdminSession](../../JiraTimeline/Hosting/AdminSession.cs) сравнивает логин и пароль с настройками и выдаёт cookie `JiraTimeline.Session` с идентификатором `bootstrap`. Срок билета 8 часов без продления, cookie с `HttpOnly`, `SameSite=Strict`, `SecurePolicy=SameAsRequest`. Проверка [Dashboard.IsAdmin](../../JiraTimeline.Application/Dashboard.cs) требует аутентификацию и этот идентификатор. Перед этим обработчик cookie сопоставляет версию реквизитов с текущей. При каждой успешной смене пары и после перезапуска версия новая. Старые сеансы отклоняются при следующем обращении.
+Корень перенаправляет на `/dashboard`. Обычный запрос страницы без входа ведёт на `/login`. [AdminSession](../../JiraTimeline/Hosting/AdminSession.cs) сравнивает логин и пароль с настройками и выдаёт cookie `JiraTimeline.Session` с идентификатором `bootstrap`, `HttpOnly`, `SameSite=Strict` и `SecurePolicy=SameAsRequest`. Проверка [Dashboard.IsAdmin](../../JiraTimeline.Application/Dashboard.cs) требует аутентификацию и этот идентификатор.
+
+Без поля `rememberMe` или при значении `false` сессионный билет действует ровно 8 часов без продления. При `true` браузер сохраняет cookie на 14 дней. Когда проходит строго больше половины срока, очередной запрос с действующим билетом запускает новый срок в 14 дней. Учитываются и фоновые запросы открытого отчёта.
+
+[AdminSessionVersions](../../JiraTimeline/Hosting/AdminSessionVersions.cs) сохраняет под защитой Data Protection случайную версию и отпечаток текущей пары в `admin-sessions.bin` рядом с ключами. При старте с той же парой версия сохраняется. Обработчик сверяет её при каждом запросе и отменяет продление отозванного билета. Каталог ключей и имя приложения `JiraTimeline.<окружение>` изолированы по окружениям. На Windows ключи защищены DPAPI текущей учётной записи. На Linux права каталога ограничены владельцем (0700), шифрование диска обеспечивает среда размещения.
 
 [ProxySettings](../../JiraTimeline/Hosting/ProxySettings.cs) включает обработку только `X-Forwarded-For` и `X-Forwarded-Proto` до аутентификации. При включении обязательны явные адреса или сети и положительный лимит переходов. Заголовок исходного хоста не применяется.
 
@@ -38,7 +42,7 @@
 
 | Страница и метод | Обработчик и поля | Результат |
 |---|---|---|
-| [Вход](../../JiraTimeline/Pages/LoginModel.cs), POST | `Login(login, password)` | Вход администратора |
+| [Вход](../../JiraTimeline/Pages/LoginModel.cs), POST | `Login(login, password, rememberMe = false)` | Вход администратора |
 | [Отчёт](../../JiraTimeline/Pages/IndexModel.cs), GET | `Session` | `authenticated` и `token`, доступен и без входа |
 | Отчёт, GET | `Report(start, end, done, offset, version)` | Период UTC, режим решения, смещение и версия. До 500 задач со списаниями за запрос. Первая страница без каталога запускает загрузку проектов. |
 | Отчёт, GET | `Status` | Состояние очереди и сохранённая в БД версия публикации. |

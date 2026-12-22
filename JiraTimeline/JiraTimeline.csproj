@@ -3,7 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;artifacts\**;Config\**;Logs\**;Backups\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;artifacts\**;Config\**;Logs\**;Backups\**;keys-*\**</DefaultItemExcludes>
     <TypeScriptTarget>ES2022</TypeScriptTarget>
     <TypeScriptSourceMap>false</TypeScriptSourceMap>
     <!-- ASP.NET Core 10 enumerates static assets before CoreCompile. -->

@@ -20,9 +20,10 @@ public class LoginModel(AdminSession session) : PageModel
         return Page();
     }
 
-    /// <summary>Проверяет учётную запись Bootstrap.</summary>
-    public async Task<JsonResult> OnPostLoginAsync([FromForm] string? login, [FromForm] string? password)
+    /// <summary>Проверяет учётную запись Bootstrap и сохраняет вход только по выбору администратора.</summary>
+    public async Task<JsonResult> OnPostLoginAsync(
+        [FromForm] string? login, [FromForm] string? password, [FromForm] bool rememberMe = false)
     {
-        return (await session.LoginAsync(HttpContext, login, password)).ToJson();
+        return (await session.LoginAsync(HttpContext, login, password, rememberMe)).ToJson();
     }
 }

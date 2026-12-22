@@ -66,7 +66,7 @@ public class ConfigurationTests
     {
         // Arrange
         BootstrapOptions settings = new() { Login = "admin", Password = "example" };
-        AdminSession admin = new(Options.Create(settings), NullLogger<AdminSession>.Instance);
+        AdminSession admin = new(Options.Create(settings), NullLogger<AdminSession>.Instance, TimeProvider.System);
         DefaultHttpContext context = new();
 
         // Act
