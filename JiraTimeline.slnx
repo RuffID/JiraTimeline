@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/libs/">
+    <File Path="libs/AGENTS.md" />
+    <File Path="libs/JiraTimeline.Dependencies.props" />
+    <File Path="libs/EFCoreLibrary.dll" />
+    <File Path="libs/EFCoreLibrary.Maintenance.dll" />
+    <File Path="libs/EFCoreLibrary.Maintenance.xml" />
+    <File Path="libs/EFCoreLibrary.Maintenance.PostgreSql.dll" />
+    <File Path="libs/EFCoreLibrary.Maintenance.PostgreSql.xml" />
+    <File Path="libs/HttpClientLibrary.dll" />
+    <File Path="libs/HttpClientLibrary.xml" />
+  </Folder>
+  <Project Path="JiraTimeline/JiraTimeline.csproj" />
+  <Project Path="JiraTimeline.Tests/JiraTimeline.Tests.csproj" />
+</Solution>

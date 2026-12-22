@@ -1,0 +1,24 @@
+/* Каждое поле вместе со своей подписью занимает целую строку сетки. */
+.auth {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background:
+        radial-gradient(ellipse at 18% 0%, #e2defe, transparent 53%),
+        radial-gradient(ellipse at 100% 96%, #d2f3ed, transparent 45%),
+        var(--jt-canvas);
+}
+.login {
+    --jt-control: 46px;
+    display: grid;
+    width: min(100%, 410px);
+    padding: clamp(24px, 5vw, 38px);
+    gap: 20px;
+    box-shadow: 0 22px 65px #25365e13;
+}
+.login .brand { justify-self: center; margin-bottom: 9px; font-size: 1.55rem; }
+.login .brand-mark { width: 43px; height: 43px; border-radius: 14px; }
+.login label { display: block; margin-bottom: 7px; font-weight: 600; }
+.login .notice { margin: 0; border-radius: var(--jt-small-radius); }
+.login button { margin-top: 6px; font-size: .95rem; }

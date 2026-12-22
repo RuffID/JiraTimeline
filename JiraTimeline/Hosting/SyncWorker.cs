@@ -1,0 +1,58 @@
+using System.Net;
+using HttpClientLibrary.Exceptions;
+using JiraTimeline.Application;
+
+namespace JiraTimeline.Hosting;
+
+/// <summary>Обрабатывает команды по одной. Ошибка импорта не останавливает сайт.</summary>
+public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<SyncWorker> logger)
+    : BackgroundService
+{
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            bool projectsOnly = await queue.WaitAsync(stoppingToken);
+            string? error = null;
+
+            try
+            {
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+
+                SyncService service = scope.ServiceProvider.GetRequiredService<SyncService>();
+                logger.LogInformation("Запущена загрузка Jira. Только справочник {ProjectsOnly}", projectsOnly);
+                await service.RunAsync(stoppingToken, projectsOnly);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (HttpRequestFailedException failure)
+            {
+                logger.LogWarning("Jira отклонила запрос. Код {Code}", (int)failure.StatusCode);
+                error = Describe(failure.StatusCode);
+            }
+            catch (Exception failure)
+            {
+                logger.LogError("Синхронизация прервана. Тип ошибки {Kind}", failure.GetType().Name);
+                error = "Не удалось обновить отчёт. Проверьте подключение и журнал сервера.";
+            }
+
+            queue.Complete(error);
+        }
+    }
+
+    /// <summary>Не передаёт фрагменты ответа Jira в интерфейс.</summary>
+    private static string Describe(HttpStatusCode code)
+    {
+        return code switch
+        {
+            HttpStatusCode.Unauthorized => "Jira не приняла email или обычный API-токен.",
+            HttpStatusCode.Forbidden => "Нет доступа к Jira. Проверьте права на задачи и списания.",
+            HttpStatusCode.TooManyRequests => "Достигнут лимит запросов Jira. Повторите позже.",
+            HttpStatusCode.BadRequest => "Jira отклонила запрос данных. Проверьте журнал сервера.",
+            _ => $"Jira вернула HTTP {(int)code}. Отчёт не изменён."
+        };
+    }
+}

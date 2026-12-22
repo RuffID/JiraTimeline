@@ -1,0 +1,231 @@
+@page "/dashboard"
+@model JiraTimeline.Pages.IndexModel
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f6fa" />
+    <title>Трудозатраты · JiraTimeline</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/foundation.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/timeline.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/details.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/filters.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/insights.css" asp-append-version="true" />
+    <script type="module" src="~/dist/pages/index.js" asp-append-version="true"></script>
+</head>
+<body>
+<svg width="0" height="0" class="position-absolute" aria-hidden="true">
+    <defs>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M10 3h4l.6 2.4 2 .9 2.2-1.1 2.1 3.6-2 1.6v3.2l2 1.6-2.1 3.6-2.2-1.1-2 .9L14 21h-4l-.6-2.4-2-.9-2.2 1.1-2.1-3.6 2-1.6v-3.2l-2-1.6 2.1-3.6 2.2 1.1 2-.9Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+        <symbol id="i-layout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14 4v16"/></symbol>
+        <symbol id="i-logo" viewBox="0 0 24 24"><path d="M3 5h11M10 12h11M3 19h8"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-14-5M4 13a8 8 0 0 0 14 5"/></symbol>
+        <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6 M9 12h12m-5-5 5 5-5 5"/></symbol>
+        <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+        <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+        <symbol id="i-board" viewBox="0 0 24 24"><path d="M4 5h10M8 12h12M4 19h6"/></symbol>
+        <symbol id="i-table" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18M3 14h18M10 4v16"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></symbol>
+        <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 7h5m5 0h8M3 17h10m5 0h3 M8 4h5v6H8z M13 14h5v6h-5z"/></symbol>
+        <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 3v18l-4-4M7 21l4-4M17 21V3l-4 4m4-4 4 4"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M10 5H4v15h15v-6M13 4h7v7M20 4 9 15"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2"/></symbol>
+        <symbol id="i-done" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20v-1a7 5 0 0 1 14 0v1M17 5a4 4 0 0 1 0 7m1 3a5 5 0 0 1 3 5"/></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    </defs>
+</svg>
+<noscript>Для отчёта включите JavaScript.</noscript>
+<div data-error class="notice" role="alert" hidden></div>
+
+<div data-app data-login-url="@Url.Page("/Login")" hidden>
+    <header class="masthead">
+        <div class="wrap d-flex align-items-center gap-2">
+            <span class="brand"><span class="brand-mark"><svg class="glyph" aria-hidden="true"><use href="#i-logo"/></svg></span>Jira<span>Timeline</span></span>
+            <span class="sync-time ms-auto" data-stamp aria-live="polite"></span>
+            <button type="button" class="control icon-button" data-settings title="Настройки обновления" aria-label="Настройки обновления"><svg class="glyph" aria-hidden="true"><use href="#i-settings"/></svg></button>
+            <button type="button" class="control primary" data-sync><svg class="glyph" aria-hidden="true"><use href="#i-refresh"/></svg> <span>Обновить</span></button>
+            <button type="button" class="control icon-button" data-logout title="Выйти" aria-label="Выйти"><svg class="glyph" aria-hidden="true"><use href="#i-exit"/></svg></button>
+        </div>
+    </header>
+    <main class="wrap">
+        <div class="intro">
+            <h1>Трудозатраты</h1>
+            <div class="dates">
+                <div class="segments" role="group" aria-label="Масштаб">
+                    <button data-period="day">День</button>
+                    <button data-period="week">Неделя</button>
+                    <button data-period="month">Месяц</button>
+                </div>
+                <div class="arrows">
+                    <button type="button" class="control icon-button" data-prev title="Назад" aria-label="Назад"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
+                    <label class="visually-hidden" for="month">Месяц и год</label>
+                    <select class="form-select" id="month" name="month" data-month></select>
+                    <button type="button" class="control icon-button" data-next title="Вперёд" aria-label="Вперёд"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+                </div>
+                <div class="period-inputs">
+                    <label for="from">С</label><input class="form-control" type="date" id="from" name="from" data-from required />
+                    <label for="until">по</label><input class="form-control" type="date" id="until" name="until" data-until required />
+                </div>
+                <button class="control" data-today>Сегодня</button>
+            </div>
+        </div>
+        <div class="stats" aria-label="Итоги с учётом фильтров">
+            <button type="button" class="surface stat" data-stat="hours">
+                <span><svg class="glyph" aria-hidden="true"><use href="#i-clock"/></svg> Списано</span><strong data-hours>—</strong>
+            </button>
+            <button type="button" class="surface stat" data-stat="issues">
+                <span><svg class="glyph" aria-hidden="true"><use href="#i-done"/></svg> Задачи</span><strong data-issues>—</strong>
+            </button>
+            <button type="button" class="surface stat" data-stat="people">
+                <span><svg class="glyph" aria-hidden="true"><use href="#i-users"/></svg> Авторы</span><strong data-people>—</strong>
+            </button>
+            <div class="surface stat trend">
+                <span data-trend-label>Списания по дням</span>
+                <div class="histogram" data-trend></div>
+            </div>
+        </div>
+        <section class="surface workspace" aria-label="Отчёт по задачам">
+            <div class="toolbar">
+                <div class="help-group"><div class="segments" role="group" aria-label="Вид отчёта">
+                    <button data-view="board"><svg class="glyph" aria-hidden="true"><use href="#i-board"/></svg> Шахматка</button>
+                    <button data-view="table"><svg class="glyph" aria-hidden="true"><use href="#i-table"/></svg> Таблица</button>
+                </div><span class="hint" data-help-view></span></div>
+                <div class="segments grouping" role="group" aria-label="Группировка">
+                    <button data-group="tasks">Задачи</button>
+                    <button data-group="projects">Проекты</button>
+                </div>
+                <div class="mode help-group">
+                    <label class="visually-hidden" for="mode">Отбор по периоду</label>
+                    <select class="form-select" id="mode" name="mode" data-mode><option value="work">Списания за период</option><option value="done">Решённые за период</option></select>
+                    <span class="hint" data-help-mode></span>
+                </div>
+                <div class="search">
+                    <label class="visually-hidden" for="find">Ключ или название задачи</label>
+                    <svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg>
+                    <input type="search" class="form-control" id="find" name="find" data-find placeholder="Найти задачу…" />
+                </div>
+                <button class="control" data-filters aria-controls="filters" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#i-filter"/></svg> Фильтры <span data-count></span></button>
+                <div class="sort help-group">
+                    <label class="visually-hidden" for="order">Сортировка</label>
+                    <select class="form-select" id="order" name="order" data-order><option value="spent">По времени</option><option value="resolved">По решению</option><option value="created">По созданию</option><option value="key">По ключу</option><option value="summary">По названию</option><option value="project">По проекту</option><option value="assignee">По исполнителю</option><option value="duration">По длительности</option><option value="status">По статусу</option><option value="priority">По приоритету</option><option value="type">По типу</option></select>
+                    <button type="button" class="control icon-button" data-direction title="Поменять порядок" aria-label="Поменять порядок"><svg class="glyph" aria-hidden="true"><use href="#i-sort"/></svg></button>
+                </div>
+            </div>
+            <div class="refine" id="filters" data-refine hidden>
+                <div><label class="form-label" for="project">Проект</label>
+                    <select class="form-select" id="project" name="project" data-project></select></div>
+                <div><label class="form-label" for="author">Автор списания</label>
+                    <select class="form-select" id="author" name="author" data-author></select></div>
+                <div><label class="form-label" for="assignee">Исполнитель</label>
+                    <select class="form-select" id="assignee" name="assignee" data-assignee></select></div>
+                <div><label class="form-label" for="type">Тип</label>
+                    <select class="form-select" id="type" name="type" data-type></select></div>
+                <div><label class="form-label" for="priority">Приоритет</label>
+                    <select class="form-select" id="priority" name="priority" data-priority></select></div>
+                <div><label class="form-label" for="status">Статус</label>
+                    <select class="form-select" id="status" name="status" data-status></select></div>
+                <div><label for="min" class="form-label">От, ч</label><input id="min" name="min" type="number" step="0.25" min="0" placeholder="0" class="form-control" data-min /></div>
+                <div><label for="max" class="form-label">До, ч</label><input id="max" name="max" type="number" step="0.25" min="0" placeholder="0" class="form-control" data-max /></div>
+                <button class="control" data-reset>Сбросить</button>
+            </div>
+            <div class="guide">
+                <button class="control" data-return hidden>← Все проекты</button>
+                <span data-scope></span>
+                <div class="help-group fit-group" data-fit-group>
+                    <button class="control" data-fit aria-pressed="false"><svg class="glyph" aria-hidden="true"><use data-fit-icon href="#i-expand"/></svg> Весь срок задач</button>
+                    <span class="hint" data-help-fit></span>
+                </div>
+            </div>
+            <div class="viewport" data-content tabindex="0" role="region" aria-label="Задачи"></div>
+            <footer class="paging">
+                <div class="legend" data-legend>
+                    <span>Срок задачи</span><span>Списание</span><span>Решение</span>
+                </div>
+                <span class="ms-auto" data-page aria-live="polite"></span>
+                <button type="button" class="control icon-button" data-back title="Предыдущая страница" aria-label="Предыдущая страница"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
+                <button type="button" class="control icon-button" data-forward title="Следующая страница" aria-label="Следующая страница"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+            </footer>
+        </section>
+        <div class="footnote"><span data-zone></span><span>Только завершённые задачи Jira</span></div>
+    </main>
+</div>
+<dialog data-drawer class="drawer" aria-label="Карточка задачи">
+    <div class="drawer-head">
+        <a data-link target="_blank" rel="noopener noreferrer"></a>
+        <button type="button" class="control discussion-trigger ms-auto" data-discuss title="Комментарии задачи из Jira">
+            <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/></svg>
+            Комментарии
+        </button>
+        <div class="layout-menu">
+            <button type="button" class="control icon-button" data-layout aria-label="Вид карточки" aria-expanded="false" title="Вид карточки">
+                <svg class="glyph" aria-hidden="true"><use href="#i-layout"/></svg>
+            </button>
+            <div class="surface layout-options" data-layout-options hidden>
+                <span>Вид карточки</span>
+                <button data-place="side">Боковая панель</button>
+                <button data-place="center">По центру</button>
+                <a data-external target="_blank" rel="noopener noreferrer">Открыть в Jira ↗</a>
+            </div>
+        </div>
+        <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="task-body" data-details></div>
+</dialog>
+<dialog class="popup note-popup" data-note aria-labelledby="note-title">
+    <div class="popup-head"><h2 id="note-title">Комментарий к списанию <span class="note-amount" data-note-amount></span></h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p class="muted" data-note-source></p>
+    <div class="note-text" data-note-text aria-live="polite"></div>
+    <small class="note-state muted" data-note-state role="status"></small>
+</dialog>
+<dialog class="popup discussion" data-discussion aria-labelledby="discussion-title">
+    <div class="popup-head">
+        <h2 id="discussion-title">Комментарии <span class="ticket" data-discussion-key></span></h2>
+        <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="discussion-scroll" data-discussion-scroll tabindex="0">
+        <table class="discussion-table">
+            <thead><tr><th scope="col">Автор</th><th scope="col">Дата</th><th scope="col">Комментарий</th></tr></thead>
+            <tbody data-comments></tbody>
+        </table>
+    </div>
+    <div class="discussion-footer">
+        <span class="muted" data-discussion-status role="status"></span>
+        <button class="control" data-retry hidden>Повторить</button>
+        <button class="control icon-button" data-earlier aria-label="Предыдущая страница"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
+        <button class="control icon-button" data-later aria-label="Следующая страница"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
+    </div>
+</dialog>
+<dialog class="popup" data-preferences aria-labelledby="preferences-title">
+    <div class="popup-head"><h2 id="preferences-title">Обновление данных</h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <section class="storage-summary" aria-label="Данные в базе">
+        <h3>В базе сайта</h3>
+        <div><span>Задач</span><strong data-stored-issues>—</strong></div>
+        <div><span>Проектов</span><strong data-stored-projects>—</strong></div>
+    </section>
+    <form data-schedule>
+        <div class="form-check form-switch mb-3">
+            <input id="enabled" name="enabled" data-enabled type="checkbox" class="form-check-input" role="switch" />
+            <label class="form-check-label" for="enabled">Обновлять каждый день</label>
+        </div>
+        <label class="form-label" for="time">Время на сервере</label>
+        <input id="time" type="time" name="time" data-time class="form-control" required />
+        <p data-server-time class="muted mt-2"></p>
+        <p>Если сайт выключен, пропущенная загрузка не повторяется.</p>
+        <p data-schedule-error class="notice" role="alert" hidden></p>
+        <button class="control primary w-100" data-save disabled>Сохранить</button>
+    </form>
+</dialog>
+<dialog class="popup insights" data-insights aria-labelledby="insights-title">
+    <div class="popup-head"><h2 id="insights-title" data-insights-title></h2><button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p class="muted" data-insights-scope></p>
+    <div data-insights-content></div>
+</dialog>
+</body>
+</html>

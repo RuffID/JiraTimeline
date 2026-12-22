@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "rootDir": "wwwroot/ts",
+    "outDir": "wwwroot/dist",
+    "strict": true,
+    "allowJs": false,
+    "noEmitOnError": true,
+    "types": []
+  },
+  "include": ["wwwroot/ts/**/*.ts"]
+}

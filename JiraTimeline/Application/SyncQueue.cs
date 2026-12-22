@@ -1,0 +1,76 @@
+using JiraTimeline.Application.Models;
+
+namespace JiraTimeline.Application;
+
+/// <summary>Допускает одну активную загрузку для единственного экземпляра сайта.</summary>
+public class SyncQueue
+{
+    private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _signal = new(0, 1);
+    private SyncState _state = new(false, 0, null, 0);
+
+    /// <summary>Принимает запрос только после завершения предыдущей загрузки.</summary>
+    public ServiceResult<SyncState> Start(bool projectsOnly = false, bool scheduled = false)
+    {
+        lock (_gate)
+        {
+            if (_state.Running)
+            {
+                return ServiceResult<SyncState>.Fail(ServiceError.Busy);
+            }
+
+            _state = new SyncState(true, 0, null, _state.Revision, projectsOnly, scheduled);
+            _signal.Release();
+            return ServiceResult<SyncState>.Success(_state);
+        }
+    }
+
+    /// <summary>Ожидает команду, не удерживая зависимости запроса.</summary>
+    public async Task<bool> WaitAsync(CancellationToken ct)
+    {
+        await _signal.WaitAsync(ct);
+        return Current().ProjectsOnly;
+    }
+
+    /// <summary>Возвращает неизменяемый снимок прогресса.</summary>
+    public SyncState Current()
+    {
+        lock (_gate)
+        {
+            return _state;
+        }
+    }
+
+    /// <summary>Показывает переход от загрузки проектов к загрузке задач.</summary>
+    public void ProjectsLoaded(int projects)
+    {
+        lock (_gate)
+        {
+            _state = _state with { Projects = projects };
+        }
+    }
+
+    /// <summary>Учитывает только задачи с полностью прочитанными списаниями.</summary>
+    public void Progress(int count)
+    {
+        lock (_gate)
+        {
+            _state = _state with { Count = count };
+        }
+    }
+
+    /// <summary>Версия меняется только после фиксации транзакции.</summary>
+    public void Complete(string? error)
+    {
+        lock (_gate)
+        {
+            long revision = _state.Revision;
+            if (error is null)
+            {
+                revision++;
+            }
+
+            _state = _state with { Running = false, Error = error, Revision = revision };
+        }
+    }
+}

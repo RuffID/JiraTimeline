@@ -1,0 +1,146 @@
+/*
+ * Обе проекции используют один контейнер прокрутки. Уровни наложения:
+ * шкала 4, закреплённые колонки 2, точки и отрезки внутри изолированной дорожки.
+ * На узких экранах правый итог уезжает вместе с осью, слева остаётся ключ.
+ */
+.viewport {
+    max-height: max(360px, 62vh);
+    overflow: auto;
+    border-block: 1px solid var(--jt-line);
+    overscroll-behavior-inline: contain;
+    scrollbar-color: #bac3d4 transparent;
+    scrollbar-width: thin;
+}
+.board, .tasks {
+    --name-width: clamp(245px, 23vw, 385px);
+    --sum-width: 124px;
+    --head: #f7f9fc;
+    --row: var(--jt-paper);
+    --rule: #e8ecf3;
+    --pad: 20px;
+}
+.board {
+    /* --axis-min рассчитывается по количеству отметок, без зависимости от ширины окна. */
+    min-width: calc(var(--name-width) + var(--axis-min) + var(--sum-width));
+}
+.board-row {
+    display: grid;
+    grid-template-columns: var(--name-width) minmax(0, 1fr) var(--sum-width);
+    align-items: stretch;
+    width: 100%;
+    background: var(--row);
+    text-align: left;
+}
+.board-head, .tasks thead {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    --row: var(--head);
+    background: var(--head);
+    color: var(--jt-muted);
+    font-size: .78rem;
+    font-weight: 600;
+    box-shadow: 0 1px var(--jt-line);
+}
+.board-head { height: 44px; }
+.board-item { min-height: 65px; border-bottom: 1px solid var(--rule); }
+.board-item:last-child { border-bottom: 0; }
+.board-item:is(:hover, :focus-visible), .tasks tbody tr:is(:hover, :focus-within) { --row: #f6f5ff; }
+.board-item:focus-visible { outline-offset: -3px; }
+.pin, .amount {
+    position: sticky;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    flex-direction: column;
+    padding-inline: var(--pad);
+    min-width: 0;
+    background: var(--row);
+}
+.pin { left: 0; gap: 2px; box-shadow: 1px 0 var(--jt-line); }
+.amount { right: 0; text-align: right; box-shadow: -1px 0 var(--jt-line); font-weight: 650; }
+.ticket { font-size: .765rem; color: var(--jt-brand); font-weight: 700; letter-spacing: .018em; overflow-wrap: anywhere; }
+.pin .truncate { font-size: .87rem; font-weight: 550; }
+
+/* Для сетки и отрезков применяется одна формула координат (state/range.ts).
+ * Линии рисуются на границах делений, включая дни нестандартной длительности.
+ * Обрезка по краям отличает выходящий за период отрезок от завершённого. */
+.axis, .lane { position: relative; isolation: isolate; overflow: hidden; }
+.tick, .grid-lines { position: absolute; inset-block: 0; }
+.grid-lines { inset-inline: 0; pointer-events: none; }
+.tick {
+    display: grid;
+    place-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+    box-shadow: inset 1px 0 var(--rule);
+    font-size: .75rem;
+}
+.tick.weekend { background: #7588af0e; }
+.tick.today { color: var(--jt-brand); background: var(--jt-tint); box-shadow: inset 0 -3px var(--jt-brand); }
+.interval, .logged, .finish { position: absolute; top: 50%; }
+.interval {
+    transform: translateY(-50%);
+    height: 22px;
+    border-radius: 7px;
+    background: var(--jt-life);
+    box-shadow: inset 0 0 0 1px #5840df16;
+}
+.interval.past { border-start-start-radius: 0; border-end-start-radius: 0; }
+.interval.future { border-start-end-radius: 0; border-end-end-radius: 0; }
+/* У столбиков общая базовая линия. Флажок стоит на точной границе срока
+ * выше столбика, поэтому при совпадении дат оба маркера видны. */
+.logged {
+    top: auto;
+    bottom: calc(50% - 17px);
+    transform: translateX(-50%);
+    width: 10px;
+    height: var(--bar-height);
+    border-radius: 4px 4px 2px 2px;
+    background: linear-gradient(#7068e9, #4541af);
+    box-shadow: 0 0 0 1px #ffffffc9;
+}
+.finish, .legend span:last-child::before {
+    width: 15px;
+    height: 18px;
+    background: var(--jt-done);
+    clip-path: polygon(0 0, 100% 0, 75% 27%, 100% 55%, 15% 55%, 15% 100%, 0 100%);
+}
+.finish { top: calc(50% - 27px); }
+.finish.reverse { transform: translateX(-100%) scaleX(-1); }
+/* У проекта нет единого срока жизни. Интенсивность отражает сумму в делении шкалы. */
+.heat {
+    position: absolute;
+    inset-block: 10px;
+    border: 2px solid transparent;
+    border-radius: 9px;
+    background: var(--jt-work) padding-box;
+    opacity: var(--intensity);
+}
+.heat:hover { outline: 2px solid var(--jt-brand); }
+
+.legend, .legend span { display: flex; align-items: center; gap: 7px; }
+.legend { gap: 17px; flex-wrap: wrap; }
+.legend span::before { content: ""; height: 15px; width: 8px; background: var(--jt-work); border-radius: 3px 3px 1px 1px; }
+.legend span:first-child::before { width: 22px; background: var(--jt-life); border-radius: 4px; }
+.legend span:last-child::before { border-radius: 0; }
+
+/* Таблица использует нативную раскладку: длинные заголовки задач переносятся,
+ * даты, ключи и суммы не распадаются на несколько строк. */
+.tasks { width: 100%; border-collapse: separate; border-spacing: 0; white-space: nowrap; font-size: .85rem; }
+.tasks th, .tasks td { padding-inline: var(--pad); background: var(--row); }
+.tasks :is(th, td):not(:last-child) { border-right: 1px solid var(--jt-line); }
+.tasks th button { display: block; min-height: 44px; font-weight: 600; }
+.tasks th[aria-sort] { color: var(--jt-brand); }
+.tasks tbody tr { cursor: pointer; }
+.tasks td { border-bottom: 1px solid var(--rule); height: 56px; padding-block: 8px; }
+.tasks :is(th, td):first-child { position: sticky; left: 0; z-index: 2; }
+.tasks td:nth-child(2) { white-space: normal; min-width: var(--name-width); overflow-wrap: anywhere; }
+.tasks td:nth-child(3) { font-weight: 650; }
+
+@media (max-width: 760px) {
+    .board, .tasks { --name-width: clamp(132px, 42vw, 210px); --sum-width: 104px; --pad: 12px; }
+    .amount { position: static; }
+    .pin .truncate { font-size: .8rem; }
+    .legend { font-size: .74rem; gap: 12px; }
+}

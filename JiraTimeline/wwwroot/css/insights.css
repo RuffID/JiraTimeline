@@ -1,0 +1,85 @@
+/* Сводка в настройках относится ко всему снимку, отдельно от фильтров отчёта. */
+.storage-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding-bottom: 20px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--jt-line);
+}
+.storage-summary h3 { grid-column: 1 / -1; color: var(--jt-muted); font-weight: 500; font-size: .86rem; }
+.storage-summary div {
+    display: grid;
+    gap: 4px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: linear-gradient(120deg, #f3f1ff, #ece9ff);
+    color: var(--jt-hover);
+}
+.storage-summary div:last-child { background: linear-gradient(120deg, #eafaf5, #dcf4ef); color: #076753; }
+.storage-summary strong { font-size: 1.65rem; line-height: 1.25; }
+
+/* Интерактивны три показателя. Гистограмма остаётся обзором распределения. */
+button.stat { text-align: left; transition: transform .18s, box-shadow .18s, border-color .18s; }
+button.stat > span::after { content: "↗"; margin-left: auto; color: var(--jt-muted); }
+button.stat:is(:hover, :focus-visible) {
+    border-color: #aaa4ed;
+    box-shadow: 0 8px 26px #4433bc14;
+    transform: translateY(-2px);
+}
+button.stat:hover > span::after { color: var(--jt-brand); }
+.insights { width: min(710px, calc(100vw - 24px)); }
+.insights .segments { margin-bottom: 14px; }
+.breakdown-list { max-height: 53dvh; padding: 3px; }
+.breakdown {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--jt-line);
+    border-radius: 10px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.breakdown:is(:hover, :focus-visible) { background: var(--jt-soft); }
+.identity { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.result { color: var(--jt-brand); text-align: right; max-width: 30%; }
+.meter { display: block; height: 5px; border-radius: 4px; background: #e6e5f7; }
+.meter::before {
+    content: "";
+    display: block;
+    height: 100%;
+    width: var(--share);
+    border-radius: inherit;
+    background: linear-gradient(90deg, #7666ef, #4a43c6);
+}
+
+/* Изображение перекрывает инициалы только после ответа обработчика аватаров. */
+.face, .rank {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    font-size: .81rem;
+    font-weight: 700;
+    color: var(--jt-muted);
+    flex: none;
+    width: 30px;
+    aspect-ratio: 1;
+}
+.face { position: relative; overflow: hidden; width: 40px; background: var(--jt-life); color: var(--jt-brand); }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.rank-1 { color: #785005; background: linear-gradient(135deg, #fff5c3, #ffd165); }
+.rank-2 { color: #45536b; background: linear-gradient(135deg, #f3f6fa, #cbd6e5); }
+.rank-3 { color: #793e21; background: linear-gradient(135deg, #ffefdc, #edb18e); }
+@media (max-width: 540px) {
+    .breakdown { gap: 7px; padding: 12px 2px; font-size: .82rem; flex-wrap: wrap; }
+    .breakdown .identity { min-width: 28%; }
+    .face { width: 32px; }
+    .rank { width: 23px; }
+    .insights .segments button { padding-inline: 8px; white-space: normal; }
+    .stat strong { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+    button.stat:is(:hover, :focus-visible) { transform: none; transition: none; }
+}

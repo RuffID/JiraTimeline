@@ -1,0 +1,102 @@
+/*
+ * Каркас страницы. Внутреннюю прокрутку длинного отчёта обеспечивает .viewport
+ * из timeline.css. Внешняя сетка не должна расширяться вслед за временной осью.
+ */
+.wrap { width: min(1740px, 94%); margin-inline: auto; }
+.masthead { background: var(--jt-paper); border-bottom: 1px solid var(--jt-line); }
+.masthead > .wrap { min-height: 72px; }
+.sync-time, .guide, .paging, .footnote { color: var(--jt-muted); font-size: .8rem; }
+.sync-time { margin-right: 12px; }
+.intro, .dates, .arrows, .toolbar, .sort, .guide, .paging, .footnote {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.intro, .guide, .footnote { justify-content: space-between; }
+.intro, .dates, .toolbar, .paging { flex-wrap: wrap; }
+.intro { margin-block: 32px 22px; gap: 16px; }
+.arrows, .sort { gap: 0; }
+.arrows .control, .sort :is(.control, .form-select) { border-radius: 0; }
+.arrows .control:first-child, .sort .form-select { border-radius: var(--jt-small-radius) 0 0 var(--jt-small-radius); }
+.arrows .control:last-child, .sort .control { border-radius: 0 var(--jt-small-radius) var(--jt-small-radius) 0; }
+.arrows .control + .control, .sort .control { margin-left: -1px; }
+.ascending .glyph { transform: scaleX(-1); }
+
+/* Итоги считаются по всем страницам текущей выборки. Диаграмма делит место
+ * поровну между делениями периода, максимум выделен насыщенным цветом. */
+.stats {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr 1fr 2fr;
+    gap: var(--jt-gap);
+    margin-bottom: var(--jt-gap);
+}
+.stat { min-width: 0; padding: 18px 22px; display: grid; align-content: space-between; gap: 10px; }
+.stat > span { display: flex; align-items: center; gap: 8px; color: var(--jt-muted); font-weight: 550; font-size: .86rem; }
+.stat .glyph { color: var(--jt-brand); }
+.stat:nth-child(2) .glyph { color: var(--jt-done); }
+.stat:nth-child(3) .glyph { color: #b15d10; }
+.stat strong { font-size: clamp(1.28rem, 1.9vw, 2rem); line-height: 1.2; letter-spacing: -.045em; }
+.stat:first-child { background: linear-gradient(112deg, white, #f1efff); border-color: #d7d2fa; }
+.stat:first-child strong { color: var(--jt-brand); }
+.histogram { height: 38px; display: flex; align-items: end; gap: clamp(1px, .22vw, 4px); }
+.histogram span { flex: 1; background: #bcb6fb; border-radius: 4px 4px 1px 1px; }
+.histogram .peak, .histogram span:hover { background: var(--jt-work); }
+
+/* Панель переносится целыми группами. Поле поиска забирает свободную ширину. */
+.workspace { min-width: 0; }
+.toolbar { padding: 18px 20px 10px; }
+.mode { min-width: 191px; }
+.search { position: relative; margin-left: auto; flex: 1 1 180px; max-width: 370px; }
+.search .glyph { position: absolute; top: 11px; left: 12px; color: var(--jt-muted); }
+.search input { padding-left: 38px; }
+.sort .form-select { max-width: 175px; }
+.refine {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(138px, 1fr));
+    align-items: end;
+    gap: 12px;
+    margin: 8px 20px;
+    padding: 16px;
+    background: var(--jt-soft);
+    border-radius: var(--jt-small-radius);
+}
+.refine > div { min-width: 0; }
+.guide { padding: 2px 20px 10px; min-height: 42px; }
+.guide .control { font-size: .79rem; color: var(--jt-brand); border-color: transparent; min-height: 30px; padding-inline: 8px; }
+.guide .glyph { height: 15px; }
+.paging { padding: 14px 20px; }
+.paging .control { --jt-control: 32px; }
+.footnote { margin-block: 14px 32px; }
+.blank { min-height: 270px; display: grid; place-content: center; text-align: center; gap: 9px; padding: 26px; }
+.blank p { margin: 0; }
+
+/* На телефоне приоритет у периода и поиска. Время синхронизации остаётся
+ * отдельной строкой, чтобы длинная дата не сдвигала кнопку обновления. */
+@media (max-width: 960px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .search { max-width: none; }
+    .stat { padding: 15px; }
+    .intro { margin-block: 22px 16px; }
+}
+@media (max-width: 720px) {
+    .wrap { width: calc(100% - 24px); }
+    .masthead > .wrap { flex-wrap: wrap; padding-block: 12px; }
+    .masthead .brand { margin-right: auto; font-size: 1rem; }
+    .masthead .primary { padding-inline: 9px; }
+    .sync-time { order: 4; width: 100%; margin: 0; font-size: .74rem; }
+    .dates { width: 100%; }
+    .dates .segments, .toolbar .segments { width: 100%; }
+    .arrows { flex: 1; }
+    .trend > span { font-size: .74rem; }
+    .histogram { height: 26px; }
+    .toolbar, .paging { padding: 12px; }
+    .toolbar { gap: 8px; }
+    .search { order: 2; flex-basis: 100%; }
+    .mode { flex: 1; min-width: 0; }
+    .sort { order: 3; width: 100%; }
+    .sort .form-select { max-width: none; }
+    .refine { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: 10px; padding: 10px; }
+    .guide, .footnote { flex-wrap: wrap; gap: 5px; font-size: .74rem; }
+    .guide { padding-inline: 12px; }
+    .legend { width: 100%; }
+}

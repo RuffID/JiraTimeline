@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>EFCoreLibrary.Maintenance.PostgreSql</name>
+    </assembly>
+    <members>
+        <member name="T:EFCoreLibrary.Maintenance.PostgreSql.Extensions.PostgreSqlMaintenanceRegistration">
+            <summary>Опциональная регистрация PostgreSQL maintenance без выбора EF provider за приложение.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Extensions.PostgreSqlMaintenanceRegistration.AddEfCorePostgreSqlMaintenance``1(Microsoft.Extensions.DependencyInjection.IServiceCollection,EFCoreLibrary.Maintenance.Options.DumpOptions)">
+            <summary>Добавляет scoped provider; ничего не запускает.</summary>
+        </member>
+        <member name="T:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1">
+            <inheritdoc/>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.#ctor(EFCoreLibrary.Maintenance.Abstractions.IRelationalMigrationOperations{`0},EFCoreLibrary.Maintenance.Abstractions.IDatabaseCommands,EFCoreLibrary.Maintenance.Options.DumpOptions,EFCoreLibrary.Maintenance.Abstractions.IBackupProcessRunner)">
+            <summary>Использует snapshot подключения зарегистрированного EF-контекста.</summary>
+        </member>
+        <member name="P:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.Capabilities">
+            <inheritdoc/>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.InspectAsync(EFCoreLibrary.Maintenance.Coordination.MaintenanceBudget)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.CreateAsync(EFCoreLibrary.Maintenance.Coordination.MaintenanceBudget)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.BackupAsync(System.Guid,System.String,EFCoreLibrary.Maintenance.Coordination.MaintenanceBudget)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.BuildConnectionInfo(Npgsql.NpgsqlConnectionStringBuilder)">
+            <summary>Точное libpq quoting не позволяет имени БД стать новым conninfo/URI.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.Quote(System.String)">
+            <summary>Экранирует значение libpq conninfo.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.EscapePass(System.String)">
+            <summary>Экранирует разделители полей приватного pgpass.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.ValidateSettings(Npgsql.NpgsqlConnectionStringBuilder)">
+            <summary>Ограничивает подключение одним endpoint и явно выбранным TLS.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.Identity(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>Связывает фактический сервер, его запуск и OID выбранной БД.</summary>
+        </member>
+        <member name="M:EFCoreLibrary.Maintenance.PostgreSql.Providers.PostgreSqlMaintenanceProvider`1.Map(System.String)">
+            <summary>Преобразует SQLSTATE без раскрытия текста драйвера.</summary>
+        </member>
+    </members>
+</doc>

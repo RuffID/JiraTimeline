@@ -1,0 +1,121 @@
+import type { ProjectGroup } from "../state/groups.js";
+import { dateLabel, hours, node } from "../shared/dom.js";
+import { position, ticks, type Period, type Tick } from "../state/range.js";
+import { buckets, total, type Row } from "../state/report.js";
+
+function place(item: HTMLElement, range: Period, from: number, to?: number) {
+    const start = position(range, from);
+    item.style.left = start + "%";
+    if (to !== undefined) item.style.width = position(range, to) - start + "%";
+}
+
+function scale(range: Period, parts: Tick[]) {
+    const band = node("div", "axis");
+    const now = Date.now();
+    for (const tick of parts) {
+        const cell = node("span", "tick", tick.label);
+        cell.classList.toggle("weekend", tick.weekend);
+        cell.classList.toggle("today", now >= tick.start && now < tick.end);
+        cell.title = tick.title;
+        place(cell, range, tick.start, tick.end);
+        band.append(cell);
+    }
+    return band;
+}
+
+function track(row: Row, range: Period, parts: Tick[], lines: HTMLElement, values: number[], peak: number): HTMLElement {
+    const lane = node("div", "lane");
+    lane.append(lines.cloneNode(true));
+    const from = Date.parse(row.issue.created);
+    const to = Date.parse(row.issue.resolved);
+    if (to >= range.start && from < range.end) {
+        const bar = node("span", "interval");
+        bar.title = dateLabel(row.issue.created) + " → " + dateLabel(row.issue.resolved);
+        bar.classList.toggle("past", from < range.start);
+        bar.classList.toggle("future", to >= range.end);
+        place(bar, range, from, to);
+        lane.append(bar);
+        if (to < range.end) {
+            const end = node("span", "finish");
+            end.title = (row.issue.byStatus ? "Переход в «Готово» " : "Решение ") + dateLabel(row.issue.resolved);
+            place(end, range, to);
+            end.classList.toggle("reverse", position(range, to) > 95);
+            lane.append(end);
+        }
+    }
+
+    // У всех видимых задач одна шкала высот, включая длинные периоды с крупными суммами.
+    values.forEach((value, i) => {
+        if (!value) return;
+        const tick = parts[i];
+        const marker = node("span", "logged");
+        marker.title = tick.title + " · " + hours(value);
+        marker.style.setProperty("--bar-height", 4 + 20 * Math.sqrt(value / peak) + "px");
+        place(marker, range, (tick.start + tick.end) / 2);
+        lane.append(marker);
+    });
+    return lane;
+}
+
+function projectTrack(key: string, values: number[], range: Period, parts: Tick[], lines: HTMLElement, peak: number) {
+    const lane = node("div", "lane");
+    lane.append(lines.cloneNode(true));
+    values.forEach((value, i) => {
+        if (!value) return;
+        const tick = parts[i];
+        const cell = node("span", "heat");
+        cell.title = key + " · " + tick.title + " · " + hours(value);
+        cell.style.setProperty("--intensity", String(0.18 + 0.82 * Math.sqrt(value / peak)));
+        place(cell, range, tick.start, tick.end);
+        lane.append(cell);
+    });
+    return lane;
+}
+
+export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): HTMLElement {
+    const parts = ticks(range);
+    const board = node("div", "board");
+    const width = parts.length <= 14 ? 82 : 42;
+    board.style.setProperty("--axis-min", parts.length * width + "px");
+    const header = node("div", "board-row board-head");
+    header.append(node("span", "pin", groups ? "Проект" : "Задача"), scale(range, parts), node("span", "amount", "Списано"));
+    board.append(header);
+
+    const lines = node("div", "grid-lines");
+    for (const tick of parts) {
+        const line = node("span", tick.weekend ? "tick weekend" : "tick");
+        place(line, range, tick.start, tick.end);
+        lines.append(line);
+    }
+
+    if (groups) {
+        const cells = groups.map(group => buckets(group.logs, parts));
+        const peak = Math.max(1, ...cells.flat());
+        for (const [index, group] of groups.entries()) {
+            const item = node("button", "board-row board-item");
+            item.dataset.drill = group.key;
+            const title = node("span", "pin");
+            title.title = group.name + " · задач " + group.issues;
+            title.append(node("span", "ticket", group.key), node("span", "truncate", group.name));
+            item.append(title, projectTrack(group.key, cells[index], range, parts, lines, peak),
+                node("span", "amount", hours(group.spent)));
+            board.append(item);
+        }
+        return board;
+    }
+    const amounts = rows.map(row => buckets(row.logs, parts));
+    const peak = Math.max(3600, ...amounts.flat());
+    for (const [index, row] of rows.entries()) {
+        const task = row.issue;
+        const item = node("button", "board-row board-item");
+        item.dataset.key = task.key;
+        const title = node("span", "pin");
+        title.title = task.key + " · " + task.summary;
+        title.append(node("span", "ticket", task.key), node("span", "truncate", task.summary));
+        const amount = node("span", "amount", hours(row.spent));
+        amount.title = "За всё время · " + hours(total(task.entries));
+        item.append(title, track(row, range, parts, lines, amounts[index], peak), amount);
+        board.append(item);
+    }
+    return board;
+}

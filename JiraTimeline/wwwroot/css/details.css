@@ -1,0 +1,224 @@
+/*
+ * Формы и карточка используют нативный dialog: браузер отвечает за фокус,
+ * выход по Escape и недоступность фоновых элементов для клавиатуры.
+ */
+dialog { color: var(--jt-ink); background: var(--jt-paper); }
+dialog::backdrop { background: #111e3c59; }
+.drawer:not(.centered)::backdrop { background: transparent; }
+body:has(dialog[open]) { overflow: hidden; }
+.popup, .drawer.centered {
+    margin: auto;
+    border: 0;
+    border-radius: var(--jt-radius);
+    width: min(460px, calc(100vw - 24px));
+    max-height: 88dvh;
+    padding: clamp(16px, 3vw, 28px);
+    box-shadow: 0 22px 65px #17243b35;
+    overscroll-behavior: contain;
+}
+.popup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.note-popup { width: min(620px, calc(100vw - 24px)); }
+.note-popup h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-weight: 400; }
+.note-amount { font-size: .92rem; color: var(--jt-hover); background: var(--jt-tint); padding: 5px 10px; border-radius: 9px; }
+.note-state { display: block; min-height: 1.5em; margin-top: 12px; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; border-radius: 12px; background: var(--jt-soft); }
+.popup .notice { border-radius: var(--jt-small-radius); }
+.popup .form-check-input:checked { background-color: var(--jt-brand); border-color: var(--jt-brand); }
+
+
+/* Боковая карточка не меняет ширину шкалы и положение горизонтальной прокрутки. */
+.drawer {
+    margin: 0 0 0 auto;
+    width: min(480px, 100%);
+    max-width: 100%;
+    max-height: none;
+    height: 100dvh;
+    border: 0;
+    padding: 0 clamp(16px, 3vw, 28px) 28px;
+    box-shadow: -12px 0 40px #17243b15;
+    overflow-wrap: anywhere;
+}
+.drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 18px;
+    position: sticky;
+    top: 0;
+    background: var(--jt-paper);
+}
+.drawer-head a { font-weight: 700; color: var(--jt-brand); text-decoration: none; }
+.drawer-head a:hover { text-decoration: underline; }
+/* Карточка ограничена окном. Списания прокручиваются отдельно от заголовка,
+ * а на низком экране у длинного описания появляется собственная прокрутка. */
+.drawer[open] { display: flex; flex-direction: column; overflow: hidden; }
+.drawer-head, .entry-head, .detail-sum { flex: none; }
+.drawer h2, .entry-head h3 { line-height: 1.4; font-weight: 400; }
+.task-body { display: flex; flex-direction: column; min-height: 0; }
+.task-info, .entries, .discussion-scroll {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #b6bed6 transparent;
+}
+.task-info { flex: none; max-height: calc(100dvh - 240px - min(17dvh, 132px)); }
+.centered .task-info { max-height: calc(88dvh - 240px - min(17dvh, 132px)); }
+.meta {
+    display: grid;
+    grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+    margin: 15px 0 0;
+    border: 1px solid var(--jt-line);
+    border-radius: var(--jt-small-radius);
+    overflow: hidden;
+}
+.meta > * { display: flex; align-items: center; padding: 7px 12px; }
+.meta > :nth-child(n+3) { border-top: 1px solid var(--jt-line); }
+.meta dt { color: var(--jt-muted); font-weight: 400; background: #f7f9fd; border-right: 1px solid var(--jt-line); }
+.meta dd { justify-content: end; margin: 0; font-weight: 600; text-align: right; }
+.entry-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 16px; }
+.entry-head .segments button { min-height: 28px; min-width: 82px; padding-inline: 8px; font-size: .8rem; }
+.detail-sum, .entries li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.detail-sum {
+    flex-wrap: wrap;
+    margin-top: 9px;
+    padding: 10px 12px;
+    color: var(--jt-hover);
+    background: var(--jt-tint);
+    font-size: .82rem;
+    font-weight: 600;
+    border-radius: var(--jt-small-radius);
+}
+.entries { list-style: none; margin: 0; padding: 0; flex: 0 1 auto; min-height: min(17dvh, 132px); }
+.entries li { border-bottom: 1px solid var(--jt-line); }
+.entries small { display: block; color: var(--jt-muted); }
+.entries .outside { color: var(--jt-muted); }
+.entry {
+    width: 100%;
+    padding: 13px 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 3px 12px;
+    text-align: left;
+    border-radius: var(--jt-small-radius);
+}
+.entry:is(:hover, :focus-visible) { background: #f8f8ff; outline-offset: -3px; }
+.entry-note {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    justify-self: end;
+    color: var(--jt-brand);
+    background: var(--jt-paper);
+    border: 1px solid #dcd9fa;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-weight: 550;
+    font-size: .79rem;
+}
+.entry-note::before {
+    content: "";
+    width: 15px;
+    height: 15px;
+    background: currentColor;
+    clip-path: polygon(0 0,100% 0,100% 76%,44% 76%,12% 100%,12% 76%,0 76%,0 0,10% 12%,10% 65%,23% 65%,23% 78%,40% 65%,90% 65%,90% 12%,10% 12%);
+}
+.entry:is(:hover, :focus-visible) .entry-note { background: var(--jt-tint); border-color: #b7b0f2; }
+.drawer:not(.centered) .entry { grid-template-columns: 1fr auto; }
+.drawer:not(.centered) .entry > :first-child { grid-row: span 2; }
+.drawer:not(.centered) .entry-note { grid-column: 2; }
+.drawer:not(.centered) .entry-amount { text-align: right; }
+
+/* Та же карточка сохраняет выбранную задачу и прокрутку при смене положения. */
+.drawer.centered { width: min(760px, calc(100vw - 24px)); height: auto; padding-top: 0; }
+.drawer-head { gap: 8px; z-index: 1; }
+.layout-menu { position: relative; }
+.layout-options {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 195px;
+    padding: 6px;
+    box-shadow: 0 10px 38px #17243b21;
+}
+.layout-options > span {
+    display: block;
+    padding: 8px 12px 5px;
+    color: var(--jt-muted);
+    font-weight: 600;
+    font-size: .75rem;
+}
+.layout-options :is(button, a) {
+    display: flex;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: var(--jt-small-radius);
+    font-weight: 500;
+    text-align: left;
+}
+.layout-options :is(button, a):hover { background: var(--jt-soft); }
+.layout-options [aria-pressed="true"] { background: var(--jt-tint); color: var(--jt-brand); }
+.layout-options [aria-pressed="true"]::after { content: "✓"; margin-left: auto; }
+
+/* Базовый серый остаётся и для новых категорий, пока у них нет известного цвета. */
+.status-tag {
+    display: inline-block;
+    font-size: .75rem;
+    font-weight: 650;
+    padding: 4px 9px;
+    border-radius: 7px;
+    color: #43516a;
+    background: #e9edf4;
+}
+.tone-green { color: #086345; background: #dcf7ed; }
+.tone-yellow { color: #805100; background: #fff1c6; }
+.tone-blue { color: #1552a2; background: #deedff; }
+.tone-blue-gray { color: #315474; background: #e1ebf7; }
+.tone-red { color: #92273b; background: #ffeaed; }
+
+/* Оттенок из Jira используется только для метки. Текст сохраняет контраст и на светлой палитре. */
+.priority-tag { display: inline-flex; align-items: center; gap: 8px; }
+.priority-tag::before {
+    content: "";
+    width: 9px;
+    height: 13px;
+    flex: none;
+    border-radius: 3px;
+    background: var(--priority, #bfc9da);
+    box-shadow: inset 0 0 0 1px #17243b1a;
+}
+
+/* Обсуждение открывается отдельным dialog поверх карточки, шапка таблицы остаётся видимой. */
+.discussion { width: min(960px, calc(100vw - 24px)); }
+.discussion .ticket { font-size: 1rem; margin-left: 6px; }
+.discussion-scroll { max-height: 58dvh; border: 1px solid var(--jt-line); border-radius: var(--jt-small-radius); }
+.discussion-table { border-spacing: 0; border-collapse: separate; width: 100%; min-width: 570px; table-layout: fixed; }
+.discussion-table :is(th, td) { padding: 12px; vertical-align: top; overflow-wrap: anywhere; }
+.discussion-table :is(th, td) + * { border-left: 1px solid var(--jt-line); }
+.discussion-table th { position: sticky; top: 0; background: var(--jt-soft); font-weight: 600; }
+.discussion-table th:first-child { width: 21%; }
+.discussion-table th:nth-child(2) { width: 24%; }
+.discussion-table td { border-top: 1px solid var(--jt-line); }
+.discussion-table td:last-child { white-space: pre-wrap; }
+.discussion-table td:nth-child(2) { font-size: .81rem; color: var(--jt-muted); }
+.discussion-footer { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+.discussion-footer span { margin-right: auto; }
+@media (max-width: 560px) {
+    .drawer-head { padding-block: 10px; gap: 5px; }
+    .discussion-trigger { padding-inline: 7px; font-size: .77rem; }
+    .discussion-trigger .glyph { display: none; }
+    .drawer-head .icon-button { --jt-control: 34px; }
+    .entry { grid-template-columns: 1fr auto; padding: 10px 5px; }
+    .entry > :first-child { grid-row: span 2; }
+    .entry-note { grid-column: 2; }
+    .entry-amount { text-align: right; }
+    .entry-head .segments button { min-width: 66px; padding-inline: 4px; }
+    .entry-head { flex-wrap: wrap; }
+    .meta > * { padding: 6px 8px; font-size: .82rem; }
+    .detail-sum { gap: 4px 10px; }
+}
+@media (max-height: 510px) {
+    .drawer[open] { display: block; overflow: auto; }
+    .drawer .task-info { max-height: none; }
+    .entries { max-height: 50dvh; }
+}

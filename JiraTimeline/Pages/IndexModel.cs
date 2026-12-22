@@ -1,0 +1,99 @@
+using JiraTimeline.Application;
+using JiraTimeline.Application.Models;
+using JiraTimeline.Hosting;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+
+namespace JiraTimeline.Pages;
+
+/// <summary>Защищённый отчёт и команды администратора.</summary>
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery csrf,
+    ScheduleService schedule, DetailsService details, DiscussionService discussion) : PageModel
+{
+    /// <summary>Гостя направляет на отдельную страницу входа.</summary>
+    public IActionResult OnGet()
+    {
+        if (!Dashboard.IsAdmin(User))
+        {
+            return RedirectToPage("/Login");
+        }
+
+        return Page();
+    }
+
+    /// <summary>Выдаёт токен текущей личности, в том числе после входа и выхода.</summary>
+    public JsonResult OnGetSession()
+    {
+        string? token = csrf.GetAndStoreTokens(HttpContext).RequestToken;
+        return new JsonResult(new { success = true, data = new { token, authenticated = Dashboard.IsAdmin(User) } });
+    }
+
+    /// <summary>Возвращает только запрошенный текст списания.</summary>
+    public async Task<JsonResult> OnGetCommentAsync(string key, string id, CancellationToken ct)
+    {
+        return (await details.CommentAsync(User, key, id, ct)).ToJson();
+    }
+
+    /// <summary>Получает актуальный текст списания из Jira и сохраняет его в локальном отчёте.</summary>
+    public async Task<JsonResult> OnPostRefreshCommentAsync([FromForm] string key, [FromForm] string id, CancellationToken ct)
+    {
+        return (await discussion.RefreshAsync(User, key, id, ct)).ToJson();
+    }
+
+    /// <summary>Отдаёт одну страницу комментариев задачи без предварительной загрузки.</summary>
+    public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct)
+    {
+        return (await discussion.ListAsync(User, key, start, ct)).ToJson();
+    }
+
+    /// <summary>Отдаёт растровый аватар из закрытого кэша.</summary>
+    public async Task<IActionResult> OnGetAvatarAsync(string id, CancellationToken ct)
+    {
+        Avatar? avatar = await details.AvatarAsync(User, id, ct);
+        if (avatar is null)
+        {
+            return NotFound();
+        }
+
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(avatar.Bytes, avatar.MediaType);
+    }
+
+    /// <summary>Возвращает расписание и серверное время.</summary>
+    public async Task<JsonResult> OnGetScheduleAsync(CancellationToken ct)
+    {
+        return (await schedule.ReadAsync(User, ct)).ToJson();
+    }
+
+    /// <summary>Проверяет и сохраняет ежедневное время загрузки.</summary>
+    public async Task<JsonResult> OnPostScheduleAsync([FromForm] bool enabled, [FromForm] string? time, CancellationToken ct)
+    {
+        return (await schedule.SaveAsync(User, enabled, time, ct)).ToJson();
+    }
+
+    /// <summary>Завершает сессию.</summary>
+    public async Task<JsonResult> OnPostLogoutAsync()
+    {
+        return (await session.LogoutAsync(HttpContext)).ToJson();
+    }
+
+    /// <summary>Читает согласованный отчёт.</summary>
+    public async Task<JsonResult> OnGetReportAsync(CancellationToken ct)
+    {
+        return (await dashboard.ReadAsync(User, ct)).ToJson();
+    }
+
+    /// <summary>Ставит обновление в очередь.</summary>
+    public JsonResult OnPostSync()
+    {
+        return dashboard.Start(User).ToJson();
+    }
+
+    /// <summary>Возвращает состояние фонового обновления.</summary>
+    public JsonResult OnGetStatus()
+    {
+        return dashboard.Status(User).ToJson();
+    }
+}

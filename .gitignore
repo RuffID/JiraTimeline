@@ -1,0 +1,15 @@
+.vs/
+.idea/
+**/bin/
+**/obj/
+**/artifacts/
+**/TestResults/
+**/Logs/
+**/Backups/
+*.dump
+**/keys-*/
+**/Config/config.json
+**/wwwroot/dist/
+*.user
+*.suo
+.env

@@ -1,0 +1,68 @@
+/*
+ * Даты, сортировка и фильтры. Ширину задаёт место использования поля,
+ * всплывающий список в верхнем слое браузера независимо ограничен окном.
+ */
+.refine input::placeholder { color: #909cb0; opacity: 1; }
+.guide .fit-group { width: auto; flex: none; }
+.period-inputs, .help-group { display: flex; align-items: center; min-width: 0; }
+.period-inputs { gap: 8px; font-size: .8rem; color: var(--jt-muted); }
+.period-inputs input { width: 142px; min-width: 0; padding-inline: 8px; }
+.arrows .form-select { width: 176px; border-radius: 0; margin-inline: -1px; text-transform: capitalize; }
+.arrows .control:first-of-type { border-radius: var(--jt-small-radius) 0 0 var(--jt-small-radius); }
+.arrows :focus-visible { position: relative; z-index: 1; }
+.hint { align-self: flex-start; margin: -2px 2px 0 5px; }
+.hint .btn { border-color: #c1c9da; color: var(--jt-muted); font-weight: 600; font-size: .75rem; }
+.hint .btn:is(:hover, [aria-expanded="true"]) { color: white; background: var(--jt-brand); border-color: var(--jt-brand); }
+.help-group.mode { min-width: 226px; }
+.sort .choice { width: 170px; }
+.choice { text-align: left; min-width: 0; }
+.choice:enabled:hover { background-color: #fafaff; border-color: #bab7e4; }
+.choice[aria-expanded="true"] { color: var(--jt-brand); border-color: var(--jt-brand); box-shadow: 0 0 0 3px var(--jt-tint); }
+
+/* Поле поиска остаётся на месте, прокручиваются только варианты. */
+.choice-popup {
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--jt-line);
+    border-radius: 14px;
+    color: var(--jt-ink);
+    box-shadow: 0 12px 40px #18254b24;
+    overflow: hidden;
+    inset: auto;
+}
+.choice-popup:popover-open { display: flex; flex-direction: column; gap: 7px; }
+.choice-popup input { flex: none; background: var(--jt-soft); border-color: transparent; }
+.choice-list, .breakdown-list {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #b7c1d6 transparent;
+}
+.choice-list { max-height: min(300px, 45dvh); }
+.choice-list button {
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
+    text-align: left;
+    gap: 8px;
+    width: 100%;
+    font-size: .86rem;
+    line-height: 1.36;
+    overflow-wrap: anywhere;
+    border-radius: 8px;
+}
+.choice-list button:hover { background: var(--jt-soft); }
+.choice-list button:focus-visible { outline-offset: -3px; }
+.choice-list [aria-pressed="true"] { background: var(--jt-tint); color: var(--jt-hover); font-weight: 600; }
+.choice-list [aria-pressed="true"]::after { content: "✓"; margin-left: auto; }
+
+/* На мобильном поиск и составной диапазон занимают по отдельной строке. */
+@media (max-width: 720px) {
+    .help-group, .period-inputs { width: 100%; }
+    .period-inputs { gap: 5px; }
+    .period-inputs input { flex: 1; font-size: .78rem; padding-inline: 4px; }
+    .arrows .form-select, .sort .choice { flex: 1; width: auto; min-width: 0; }
+    .help-group.mode { flex-basis: 100%; }
+    .dates .arrows { min-width: min(100%, 236px); }
+    .dates .segments button, .toolbar .segments button { padding-inline: 7px; font-size: .8rem; }
+}

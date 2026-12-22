@@ -1,0 +1,137 @@
+/*
+ * Базовый слой поверх Bootstrap 5.3. Переменные с префиксом jt общие для сайта.
+ * Локальные величины (ширина колонки, высота дорожки) живут внутри компонента.
+ * Цвета данных отделены от кнопок, чтобы тема не меняла смысл легенды.
+ */
+:root {
+    --jt-canvas: #f4f6fb;
+    --jt-paper: #fff;
+    --jt-ink: #17243b;
+    --jt-muted: #566780;
+    --jt-line: #dde4ee;
+    --jt-soft: #f1f4f9;
+    --jt-brand: #5045cf;
+    --jt-hover: #3e34af;
+    --jt-tint: #efedff;
+    --jt-life: #ddd9ff;
+    --jt-work: #5146ce;
+    --jt-done: #007861;
+    --jt-danger: #982631;
+    --jt-shadow: 0 3px 8px #25365e05, 0 1px 2px #25365e04;
+    --jt-radius: 17px;
+    --jt-small-radius: 10px;
+    --jt-control: 40px;
+    --jt-gap: clamp(12px, 1.2vw, 20px);
+    --bs-body-font-family: Inter, "Segoe UI", system-ui, sans-serif;
+    --bs-body-color: var(--jt-ink);
+    --bs-border-color: var(--jt-line);
+}
+
+body {
+    background: var(--jt-canvas);
+    font-size: .9rem;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -.033em; }
+h1 { font-size: clamp(1.7rem, 2.4vw, 2.15rem); }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.05rem; }
+button { color: inherit; background: none; padding: 0; border: 0; }
+button:disabled { opacity: .48; cursor: default; }
+button, .form-control, .form-select { transition: background-color .15s, border-color .15s, box-shadow .15s; }
+:focus-visible { outline: 3px solid #948cf3; outline-offset: 2px; }
+.muted { color: var(--jt-muted); }
+.truncate { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.glyph {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.surface {
+    background: var(--jt-paper);
+    border: 1px solid var(--jt-line);
+    border-radius: var(--jt-radius);
+    box-shadow: var(--jt-shadow);
+}
+
+/* Общий размер держит переключатели, поля и кнопки на одной линии. */
+.control, .segments button, .form-control, .form-select {
+    min-height: var(--jt-control);
+    border-radius: var(--jt-small-radius);
+    font-size: .855rem;
+    color: var(--jt-ink);
+}
+.control, .segments button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-inline: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.control { border: 1px solid var(--jt-line); background: var(--jt-paper); }
+.control:hover:enabled { background: var(--jt-soft); border-color: #bfcbdf; }
+.control[aria-expanded="true"], .control[aria-pressed="true"] { color: var(--jt-brand); background: var(--jt-tint); }
+.control.primary { color: white; background: var(--jt-brand); border-color: transparent; }
+.control.primary:hover:enabled { background: var(--jt-hover); border-color: transparent; }
+.icon-button { padding: 0; width: var(--jt-control); flex: none; }
+.form-label { font-size: .79rem; font-weight: 600; }
+.form-select { cursor: pointer; }
+.form-control:focus, .form-select:focus {
+    border-color: var(--jt-brand);
+    box-shadow: 0 0 0 3px var(--jt-tint);
+}
+.segments {
+    display: inline-flex;
+    background: #e9edf5;
+    padding: 3px;
+    border-radius: calc(var(--jt-small-radius) + 1px);
+}
+.segments button {
+    flex: 1;
+    color: var(--jt-muted);
+    border-radius: 8px;
+    min-height: calc(var(--jt-control) - 6px);
+}
+.segments button:hover { color: var(--jt-ink); }
+.segments [aria-pressed="true"] {
+    background: var(--jt-paper);
+    box-shadow: 0 1px 4px #25365e20;
+    color: var(--jt-brand);
+}
+
+/* Общий знак в форме входа и в шапке отчёта. */
+.brand { display: inline-flex; align-items: center; font-size: 1.18rem; font-weight: 750; letter-spacing: -.045em; }
+.brand > :last-child { color: var(--jt-brand); }
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+    margin-right: 10px;
+    border-radius: 11px;
+    color: white;
+    background: linear-gradient(135deg, #7668f2, #4539c6);
+}
+.brand-mark .glyph { width: 22px; height: 22px; stroke-width: 3.5; }
+.notice {
+    background: #ffeff0;
+    color: var(--jt-danger);
+    padding: 13px 20px;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+.busy .glyph { animation: refresh 1s linear infinite; }
+@keyframes refresh { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .busy .glyph { animation: none; }
+    button, .form-control, .form-select { transition: none; }
+}

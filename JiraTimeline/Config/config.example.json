@@ -1,0 +1,17 @@
+{
+  "ConnectionStrings": {
+    "PostgreSQL": "Host=localhost;Port=5432;Database=jira_timeline;Username=jira_timeline;Password=;SSL Mode=Disable"
+  },
+  "DatabaseMaintenance": {
+    "BackupDirectory": "Backups"
+  },
+  "Bootstrap": {
+    "Login": "admin",
+    "Password": ""
+  },
+  "Jira": {
+    "Site": "https://your-team.atlassian.net",
+    "Email": "",
+    "ApiToken": ""
+  }
+}

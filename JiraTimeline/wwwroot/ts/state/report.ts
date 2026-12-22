@@ -1,0 +1,93 @@
+import type { Entry, Issue, JiraProject } from "../api/models.js";
+import { localDay, type Period, type Tick } from "./range.js";
+
+export const facets = ["project", "author", "assignee", "type", "priority", "status"] as const;
+export type Facet = typeof facets[number];
+export const orders = ["spent", "resolved", "created", "key", "summary", "project", "assignee", "duration", "type", "priority", "status"] as const;
+export type Order = typeof orders[number];
+export interface Filters {
+    mode: "work" | "done";
+    text: string;
+    values: Partial<Record<Facet, string>>;
+    min: number | null;
+    max: number | null;
+    order: Order;
+    descending: boolean;
+}
+export interface Row { issue: Issue; logs: Entry[]; spent: number; duration: number }
+
+// Справочник не зависит от периода, результатов поиска и наличия решённых задач.
+export function projectOptions(projects: JiraProject[]): [string, string][] {
+    const collator = new Intl.Collator("ru", { numeric: true });
+    return [...projects].sort((a, b) => collator.compare(a.key, b.key))
+        .map(project => [project.key, project.key + " · " + project.name]);
+}
+
+export function defaults(): Filters {
+    return { mode: "work", text: "", values: {}, min: null, max: null, order: "spent", descending: true };
+}
+
+export function total(logs: Entry[]): number {
+    return logs.reduce((sum, item) => sum + item.seconds, 0);
+}
+
+function inside(range: Period, date: string): boolean {
+    const time = Date.parse(date);
+    return time >= range.start && time < range.end;
+}
+
+export function selectRows(issues: Issue[], range: Period, filters: Filters): Row[] {
+    const rows: Row[] = [];
+    const query = filters.text.trim().toLowerCase();
+    const f = filters.values;
+    for (const issue of issues) {
+        if (query && !(issue.key + " " + issue.summary).toLowerCase().includes(query)) continue;
+        if (f.project && issue.project !== f.project || f.type && issue.type !== f.type) continue;
+        if (f.assignee && (issue.assigneeId || "-") !== f.assignee) continue;
+        if (f.priority && issue.priority !== f.priority || f.status && issue.status !== f.status) continue;
+        if (filters.mode === "done" && !inside(range, issue.resolved)) continue;
+
+        // Автор относится к записи, а исполнитель — к задаче. Чужие часы в итог не попадают.
+        const logs = issue.entries.filter(log => (!f.author || log.authorId === f.author)
+            && (filters.mode === "done" || inside(range, log.started)));
+        if (!logs.length && (filters.mode === "work" || f.author)) continue;
+        const spent = total(logs);
+        if (filters.min !== null && spent < filters.min * 3600) continue;
+        if (filters.max !== null && spent > filters.max * 3600) continue;
+        rows.push({ issue, logs, spent, duration: Date.parse(issue.resolved) - Date.parse(issue.created) });
+    }
+    const collator = new Intl.Collator("ru", { numeric: true });
+    const field = filters.order;
+    return rows.sort((a, b) => {
+        let cmp: number;
+        if (field === "duration" || field === "spent") cmp = a[field] - b[field];
+        else if (field === "created" || field === "resolved") cmp = Date.parse(a.issue[field]) - Date.parse(b.issue[field]);
+        else cmp = collator.compare(a.issue[field], b.issue[field]);
+        return cmp * (filters.descending ? -1 : 1) || collator.compare(a.issue.key, b.issue.key);
+    });
+}
+
+export function extent(rows: Row[], fallback: Period): Period {
+    if (!rows.length) return fallback;
+    let start = Infinity;
+    let end = -Infinity;
+    for (const row of rows) {
+        start = Math.min(start, Date.parse(row.issue.created));
+        end = Math.max(end, Date.parse(row.issue.resolved));
+        for (const log of row.logs) {
+            start = Math.min(start, Date.parse(log.started));
+            end = Math.max(end, Date.parse(log.started));
+        }
+    }
+    return { scale: "custom", start: localDay(start), end: localDay(end, 1) };
+}
+
+export function buckets(logs: Entry[], parts: Tick[]): number[] {
+    const sums: number[] = parts.map(() => 0);
+    for (const log of logs) {
+        const time = Date.parse(log.started);
+        const i = parts.findIndex(part => time >= part.start && time < part.end);
+        if (i !== -1) sums[i] += log.seconds;
+    }
+    return sums;
+}

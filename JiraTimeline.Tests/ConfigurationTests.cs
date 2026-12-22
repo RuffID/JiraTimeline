@@ -1,0 +1,125 @@
+using JiraTimeline.Hosting;
+using JiraTimeline.Application.Models;
+using JiraTimeline.Infrastructure.Jira;
+using JiraTimeline.Infrastructure.Storage;
+using JiraTimeline.Infrastructure.Storage.Rows;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace JiraTimeline.Tests;
+
+/// <summary>Проверяет границы конфигурации без подключения к реальным узлам.</summary>
+public class ConfigurationTests
+{
+    /// <summary>Для обычного токена достаточно адреса сайта, почты и токена.</summary>
+    [Fact]
+    public void UsesDirectCloudEndpoint()
+    {
+        // Arrange
+        JiraOptions settings = new()
+        {
+            Site = "https://example.atlassian.net",
+            Email = "person@example.org",
+            ApiToken = "test"
+        };
+
+        // Act
+        Uri site = settings.ApiBase();
+
+        // Assert
+        Assert.True(settings.IsValid());
+        Assert.Equal("https://example.atlassian.net/rest/api/3/", site.AbsoluteUri);
+    }
+
+    /// <summary>Не допускает отправки токена постороннему серверу.</summary>
+    [Theory]
+    [InlineData("http://example.atlassian.net")]
+    [InlineData("https://example.atlassian.net.invalid")]
+    [InlineData("https://example.atlassian.net@other.test")]
+    [InlineData("https://example.atlassian.net/other")]
+    public void RejectsUntrustedTargets(string site)
+    {
+        // Arrange
+        JiraOptions settings = new()
+        {
+            Site = site,
+            Email = "person@example.org",
+            ApiToken = "test"
+        };
+
+        // Act
+        bool valid = settings.IsValid();
+
+        // Assert
+        Assert.False(valid);
+    }
+
+    /// <summary>Неверные учётные данные не устанавливают cookie даже при совпадении одного поля.</summary>
+    [Theory]
+    [InlineData("admin", "wrong")]
+    [InlineData("unknown", "example")]
+    [InlineData(null, null)]
+    public async Task DeniesInvalidLogin(string? login, string? password)
+    {
+        // Arrange
+        BootstrapOptions settings = new() { Login = "admin", Password = "example" };
+        AdminSession admin = new(Options.Create(settings), NullLogger<AdminSession>.Instance);
+        DefaultHttpContext context = new();
+
+        // Act
+        ServiceResult<string> result = await admin.LoginAsync(context, login, password);
+
+        // Assert
+        Assert.Null(result.Data);
+        Assert.NotNull(result.Error);
+        Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
+    }
+
+    /// <summary>Проверяет перевод проекции провайдером PostgreSQL без выполнения запроса.</summary>
+    [Fact]
+    public void OmitsPrivateFieldsFromReportQuery()
+    {
+        // Arrange
+        using TimelineContext context = new TimelineContextFactory().CreateDbContext([]);
+
+        // Act
+        string query = context.Set<ImportRow>().AsNoTracking()
+            .Select(ReportStore.Summary).AsSingleQuery().ToQueryString();
+
+        // Assert
+        Assert.Contains("StatusColor", query);
+        Assert.Contains("PriorityColor", query);
+        Assert.Contains("Worklogs", query);
+        Assert.DoesNotContain("Comment", query);
+        Assert.DoesNotContain("AuthorAvatars", query);
+    }
+
+    /// <summary>Читает только метаданные модели без строки подключения и сетевых вызовов.</summary>
+    [Fact]
+    public void BuildsPostgresModelOffline()
+    {
+        // Arrange
+        TimelineContextFactory factory = new();
+        using TimelineContext context = factory.CreateDbContext([]);
+
+        // Act
+        string[] migrations = context.Database.GetMigrations().ToArray();
+        string? name = context.Model.FindEntityType(typeof(EntryRow))?.GetTableName();
+
+        // Assert
+        Assert.Contains(migrations, id => id.EndsWith("_InitialTimeline", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_AddProjectCatalog", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_DashboardDetailsAndSchedule", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_IssuePriorityColor", StringComparison.Ordinal));
+        Assert.Equal("AuthorAvatars", context.Model.FindEntityType(typeof(AvatarRow))?.GetTableName());
+        Assert.Equal("SyncSchedule", context.Model.FindEntityType(typeof(ScheduleRow))?.GetTableName());
+        Assert.Equal("Projects", context.Model.FindEntityType(typeof(ProjectRow))?.GetTableName());
+        Assert.Equal("ProjectCatalog", context.Model.FindEntityType(typeof(ProjectCatalogRow))?.GetTableName());
+        Assert.Equal("Worklogs", name);
+        Assert.Null(context.Database.GetConnectionString());
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+}
