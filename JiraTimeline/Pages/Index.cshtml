@@ -172,7 +172,11 @@
 <dialog data-drawer class="drawer" aria-label="Карточка задачи">
     <div class="drawer-head">
         <a data-link target="_blank" rel="noopener noreferrer"></a>
-        <button type="button" class="control discussion-trigger ms-auto" data-discuss title="Комментарии задачи из Jira">
+        <button type="button" class="control icon-button ms-auto" data-issue-refresh
+                title="Обновить задачу и списания из Jira" aria-label="Обновить задачу и списания из Jira">
+            <svg class="glyph" aria-hidden="true"><use href="#i-refresh"/></svg>
+        </button>
+        <button type="button" class="control discussion-trigger" data-discuss title="Комментарии задачи из Jira">
             <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zM8 9h8m-8 4h5"/></svg>
             Комментарии
         </button>
@@ -189,6 +193,7 @@
         </div>
         <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
+    <small class="issue-refresh-state muted" data-issue-refresh-state role="status"></small>
     <div class="task-body" data-details></div>
 </dialog>
 <dialog class="popup note-popup" data-note aria-labelledby="note-title">

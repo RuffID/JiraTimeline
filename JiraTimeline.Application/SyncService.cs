@@ -17,6 +17,12 @@ public class SyncService(
     public async Task RunAsync(CancellationToken ct, bool projectsOnly = false)
     {
         SyncState job = queue.Current();
+        if (job.IssueRefresh is { } refresh)
+        {
+            await RefreshIssueAsync(refresh, ct);
+            return;
+        }
+
         if (job.ScheduledFor is DateOnly day)
         {
             await schedule.MarkAsync(day, ct);
@@ -115,6 +121,36 @@ public class SyncService(
 
         logger.LogInformation("{Initiator} обновил отчёт. Полный импорт {Full}, получено проектов {Projects}, профилей {Users}, записано задач {Count}, списаний {Entries}",
             initiator, previous is null, projects?.Count, users.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
+    }
+
+    /// <summary>Заменяет все списания одной задачи, не пропуская изменения других задач при следующем импорте.</summary>
+    private async Task RefreshIssueAsync(IssueRefresh refresh, CancellationToken ct)
+    {
+        if (refresh.Version != await store.VersionAsync(source.Site, ct))
+        {
+            throw new InvalidOperationException("Версия отчёта изменилась до обновления задачи.");
+        }
+
+        Issue original = refresh.Original;
+        Issue? current = await source.ReadIssueAsync(original.Key, original.JiraId, ct);
+        if (current is not null && IssueMerge.SameContent(original, current))
+        {
+            logger.LogInformation("Проверена одна задача Jira без изменений");
+            return;
+        }
+
+        // Повторно открытая задача выходит из отчёта по завершённым задачам.
+        List<Issue> issues = [];
+        if (current is not null)
+        {
+            issues.Add(current);
+        }
+
+        IReadOnlyCollection<JiraUser> users = CollectUsers([], issues, current?.Entries ?? []);
+        Report report = new(source.Site, clock.GetUtcNow(), issues, null);
+        await publisher.PublishAsync(new ImportBatch(report, users, Originals: [original], IssueVersion: refresh.Version), ct);
+        logger.LogInformation("Обновлена одна задача Jira. Осталась в отчёте {Completed}, списаний {Entries}",
+            current is not null, current?.Entries.Count ?? 0);
     }
 
     /// <summary>Дополняет справочник участниками задач, сохраняя приоритет профиля из Jira.</summary>

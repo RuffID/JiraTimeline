@@ -19,7 +19,7 @@ public static class JsonResultMapper
             ServiceError.Unauthorized => (401, "Войдите с логином и паролем администратора."),
             ServiceError.InvalidRange => (400, "Проверьте границы периода и страницу отчёта."),
             ServiceError.Busy => (409, "Синхронизация уже выполняется."),
-            ServiceError.StaleReport => (409, "Отчёт изменился. Откройте настройки заново."),
+            ServiceError.StaleReport => (409, "Отчёт изменился. Обновите страницу и повторите действие."),
             ServiceError.InvalidSchedule => (400, "Укажите состояние расписания и время в формате ЧЧ:ММ."),
             ServiceError.MissingEntry => (404, "Списание отсутствует в текущем отчёте."),
             ServiceError.MissingIssue => (404, "Задача или страница отсутствует в текущем отчёте."),

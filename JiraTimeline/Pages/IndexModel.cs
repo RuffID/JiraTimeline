@@ -147,6 +147,12 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         return dashboard.Start(User, full).ToJson();
     }
 
+    /// <summary>Обновляет из Jira только открытую задачу с её списаниями.</summary>
+    public async Task<JsonResult> OnPostRefreshIssueAsync([FromForm] string key, [FromForm] Guid version, CancellationToken ct)
+    {
+        return (await dashboard.RefreshIssueAsync(User, key, version, ct)).ToJson();
+    }
+
     /// <summary>Возвращает состояние фонового обновления.</summary>
     public async Task<JsonResult> OnGetStatusAsync(CancellationToken ct)
     {

@@ -22,6 +22,17 @@ internal sealed class ReportStoreStub : IReportStore, IReportPublisher
         return Task.FromResult(Saved?.Issues.ToList() ?? []);
     }
 
+    /// <inheritdoc />
+    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct)
+    {
+        if (Saved?.Site != site)
+        {
+            return Task.FromResult<Issue?>(null);
+        }
+
+        return Task.FromResult(Saved.Issues.SingleOrDefault(issue => issue.Key == key));
+    }
+
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];
     public bool Reject { get; init; }
     public bool Restored { get; private set; }

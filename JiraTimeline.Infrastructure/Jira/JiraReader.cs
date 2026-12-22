@@ -128,6 +128,44 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <inheritdoc />
+    public async Task<Issue?> ReadIssueAsync(string key, string? jiraId, CancellationToken ct)
+    {
+        if (!_authenticated)
+        {
+            await AuthenticateAsync(ct);
+        }
+
+        string target = Uri.EscapeDataString(jiraId ?? key);
+        JsonElement row = await GetAsync($"issue/{target}?fields={FIELDS}", ct);
+        string id = Required(row, "id");
+        string currentKey = Required(row, "key");
+        bool differentId = jiraId is not null && id != jiraId;
+        bool differentLegacyKey = jiraId is null && currentKey != key;
+        if (differentId || differentLegacyKey)
+        {
+            throw new InvalidDataException("Jira вернула другую задачу.");
+        }
+
+        JsonElement fields = row.GetProperty("fields");
+        string category = Required(fields.GetProperty("status").GetProperty("statusCategory"), "key");
+        if (category is "new" or "indeterminate")
+        {
+            return null;
+        }
+
+        if (category != "done")
+        {
+            throw new InvalidDataException("Неизвестная категория статуса задачи.");
+        }
+
+        PriorityPalette palette = new(client, cache);
+        string? color = await palette.FindAsync(fields, ct);
+        List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct, expectedIssue: id);
+
+        return ParseIssue(currentKey, fields, logs, color) with { JiraId = id };
+    }
+
+    /// <inheritdoc />
     public async Task<JiraChanges> ChangesAsync(DateTimeOffset since, CancellationToken ct)
     {
         if (!_authenticated)
@@ -214,7 +252,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
     /// <summary>Использует вложенную первую страницу и догружает только недостающие записи.</summary>
     private async Task<List<TimeEntry>> ReadEntriesAsync(
-        string key, JsonElement fields, HashSet<string> seen, CancellationToken ct)
+        string key, JsonElement fields, HashSet<string> seen, CancellationToken ct, string? expectedIssue = null)
     {
         List<TimeEntry> entries = [];
         int? total = null;
@@ -244,6 +282,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
             foreach (JsonElement log in page.GetProperty("worklogs").EnumerateArray())
             {
+                if (expectedIssue is not null && log.TryGetProperty("issueId", out JsonElement owner)
+                    && owner.GetString() != expectedIssue)
+                {
+                    throw new InvalidDataException("Списание принадлежит другой задаче.");
+                }
+
                 string id = Required(log, "id");
                 if (!seen.Add(id))
                 {

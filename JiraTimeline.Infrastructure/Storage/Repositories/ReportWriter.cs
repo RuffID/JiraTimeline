@@ -37,7 +37,23 @@ public class ReportWriter(
     public async Task StageReportAsync(ImportBatch batch, CancellationToken ct)
     {
         Report report = batch.Report;
-        if (batch.Originals is null)
+        if (batch.IssueVersion is not null)
+        {
+            bool changesImport = report.Projects is not null || report.ScheduledFor is not null
+                || batch.Checkpoint is not null || batch.ExpectedStart is not null;
+            if (changesImport || batch.IssueVersion == Guid.Empty || batch.Originals is not [Issue original]
+                || report.Issues.Count > 1)
+            {
+                throw new InvalidOperationException("Недопустимый состав обновления одной задачи.");
+            }
+
+            if (report.Issues is [Issue updated] && (original.JiraId != null && original.JiraId != updated.JiraId
+                || original.JiraId == null && original.Key != updated.Key))
+            {
+                throw new InvalidOperationException("Обновление относится к другой задаче.");
+            }
+        }
+        else if (batch.Originals is null)
         {
             ArgumentNullException.ThrowIfNull(report.Projects);
         }
@@ -56,7 +72,7 @@ public class ReportWriter(
             Issues = report.Issues.Select(ToRow).ToList()
         };
 
-        await PublishAsync(snapshot, report.Projects, false, ct, batch: batch);
+        await PublishAsync(snapshot, report.Projects, false, ct, batch.IssueVersion, batch);
     }
 
     /// <inheritdoc />
@@ -157,7 +173,12 @@ public class ReportWriter(
 
         if (originals is not null)
         {
-            await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
+            // Проверка одной карточки не является проверкой всего отчёта. Версия уже сверена при публикации.
+            if (batch!.IssueVersion is null)
+            {
+                await AdvanceAsync(snapshot, batch.ExpectedStart, ct);
+            }
+
             await delta.StageAsync(site, originals, snapshot.Issues, ct);
             if (!originals.Select(issue => issue.TypeId).ToHashSet().SetEquals(snapshot.Issues.Select(issue => issue.TypeId)))
             {

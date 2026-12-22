@@ -8,8 +8,11 @@ public interface IReportStore
     /// <summary>Возвращает точку синхронизации, если сохранена полная основа для частичного обновления.</summary>
     Task<SyncCheckpoint?> CheckpointAsync(string site, CancellationToken ct);
 
-    /// <summary>Читает затронутые задачи вместе с текстами списаний только для внутреннего слияния.</summary>
+    /// <summary>Читает затронутые задачи со списаниями для внутреннего слияния.</summary>
     Task<List<Issue>> AffectedAsync(string site, JiraChanges changes, CancellationToken ct);
+
+    /// <summary>Читает одну задачу текущего отчёта со всеми её списаниями независимо от периода.</summary>
+    Task<Issue?> IssueAsync(string site, string key, CancellationToken ct);
 
     /// <summary>Возвращает только снимок текущего источника.</summary>
     Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null);

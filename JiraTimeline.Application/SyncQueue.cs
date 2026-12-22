@@ -11,7 +11,7 @@ public class SyncQueue
 
     /// <summary>Принимает запрос только после завершения предыдущей загрузки.</summary>
     public ServiceResult<SyncState> Start(bool projectsOnly = false, DateOnly? scheduledFor = null,
-        Guid? restoreVersion = null, bool full = false)
+        Guid? restoreVersion = null, bool full = false, IssueRefresh? issueRefresh = null)
     {
         lock (_gate)
         {
@@ -24,6 +24,7 @@ public class SyncQueue
             {
                 ScheduledFor = scheduledFor,
                 RestoreVersion = restoreVersion,
+                IssueRefresh = issueRefresh,
                 Full = full
             };
             _signal.Release();
@@ -94,7 +95,7 @@ public class SyncQueue
                 revision++;
             }
 
-            _state = _state with { Running = false, Error = error, Revision = revision };
+            _state = _state with { Running = false, Error = error, Revision = revision, IssueRefresh = null };
         }
     }
 }

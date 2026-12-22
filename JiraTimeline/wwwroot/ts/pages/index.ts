@@ -12,6 +12,7 @@ let scheduleRequest = 0;
 let stamp = "";
 let loaded: Report | undefined;
 let loading: AbortController | undefined;
+let refreshingKey: string | undefined;
 
 function notice(message = "") {
     el("error").textContent = message;
@@ -23,6 +24,15 @@ function setSyncBusy(busy: boolean) {
     button.disabled = busy;
     button.classList.toggle("busy", busy);
     el<HTMLButtonElement>("full-sync").disabled = busy;
+    el<HTMLButtonElement>("issue-refresh").disabled = busy;
+}
+
+/** При закрытии карточки или переходе к другой задаче результат к ней не относится. */
+function finishIssueRefresh(message: string) {
+    if (refreshingKey && el<HTMLDialogElement>("drawer").open && el("discuss").dataset.issue === refreshingKey) {
+        el("issue-refresh-state").textContent = message;
+    }
+    refreshingKey = undefined;
 }
 
 async function action(work: () => Promise<void>) {
@@ -36,7 +46,9 @@ async function action(work: () => Promise<void>) {
         }
         setSyncBusy(false);
         el("stamp").textContent = stamp;
-        notice(error instanceof Error ? error.message : "Ошибка запроса.");
+        const message = error instanceof Error ? error.message : "Ошибка запроса.";
+        finishIssueRefresh(message);
+        notice(message);
         // Разрыв сети не должен навсегда остановить наблюдение за плановым импортом.
         window.clearTimeout(timer);
         timer = window.setTimeout(() => action(refreshSession), 30000);
@@ -82,11 +94,12 @@ async function load(id: number) {
 async function status(id: number) {
     const state = await sendJsonRequest<SyncState>("Status");
     if (id !== epoch) return;
-    setSyncBusy(state.running);
     if (state.running) {
+        setSyncBusy(true);
         const prefix = state.scheduled ? "По расписанию · " : "";
         let progress = "Проверка изменений…";
         if (state.restoring) progress = "Восстановление отчёта…";
+        else if (state.refreshingIssue) progress = "Обновление задачи и списаний…";
         else if (state.projectsOnly) progress = "Загрузка справочника проектов…";
         else if (state.incremental) progress = "Загрузка изменений…";
         else if (state.full || state.projects) progress = "Полное обновление · загружено задач " + state.count;
@@ -98,6 +111,8 @@ async function status(id: number) {
     el("stamp").textContent = stamp;
     if (needsReport(loaded?.version, state) || el("app").classList.contains("loading-period")) await load(id);
     if (id !== epoch) return;
+    setSyncBusy(false);
+    finishIssueRefresh(state.error ?? "Задача и списания обновлены.");
     if (state.error) notice(state.error);
     timer = window.setTimeout(() => action(() => status(id)), 30000);
 }
@@ -162,25 +177,30 @@ async function schedule(save: boolean) {
     }
 }
 
-async function sync(restore?: FormData, full = false) {
+async function sync(handler: "Sync" | "Restore" | "RefreshIssue" = "Sync", form?: FormData) {
     const id = ++epoch;
     window.clearTimeout(timer);
     setSyncBusy(true);
-    let form = restore;
-    if (full) {
-        form = new FormData();
-        form.set("full", "true");
-    }
     try {
-        await sendJsonRequest<SyncState>(restore ? "Restore" : "Sync", session.token, form);
+        await sendJsonRequest<SyncState>(handler, session.token, form);
     } catch (error) {
-        if (restore || full || !(error instanceof RequestError && error.status === 409)) throw error;
+        if (handler !== "Sync" || form || !(error instanceof RequestError && error.status === 409)) throw error;
     }
-    await status(id);
+    if (id === epoch) await status(id);
 }
 
 function init() {
     bindDashboard(() => void action(() => reload(++epoch)), clearSession);
+    el("issue-refresh").onclick = () => {
+        const key = el("discuss").dataset.issue;
+        if (!key || !loaded || !el<HTMLDialogElement>("drawer").open) return;
+        const form = new FormData();
+        form.set("key", key);
+        form.set("version", loaded.version);
+        refreshingKey = key;
+        el("issue-refresh-state").textContent = "Обновление задачи и списаний…";
+        return action(() => sync("RefreshIssue", form));
+    };
     el("restore").onclick = () => {
         if (!loaded?.previousUpdated) return;
         const date = dateLabel(loaded.previousUpdated);
@@ -188,7 +208,7 @@ function init() {
         const form = new FormData();
         form.set("version", loaded.version);
         el<HTMLDialogElement>("preferences").close();
-        void action(() => sync(form));
+        void action(() => sync("Restore", form));
     };
     bindDiscussion(() => session.token, clearSession);
     el("settings").onclick = () => schedule(false);
@@ -203,7 +223,9 @@ function init() {
     el("sync").onclick = () => action(sync);
     el("full-sync").onclick = () => {
         el<HTMLDialogElement>("preferences").close();
-        return action(() => sync(undefined, true));
+        const form = new FormData();
+        form.set("full", "true");
+        return action(() => sync("Sync", form));
     };
     void action(refreshSession);
 }

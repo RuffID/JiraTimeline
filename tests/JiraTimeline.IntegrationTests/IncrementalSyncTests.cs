@@ -175,6 +175,80 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         Assert.Null(schedule.LastSuccess);
     }
 
+    /// <summary>Обновление карточки сохраняет точку импорта, соседние задачи и просмотренные комментарии.</summary>
+    [Fact]
+    public async Task PublishesOneIssueWithoutAdvancingSyncOrChangingComments()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        ImportBatch first = await SeedAsync(db);
+        Guid version = await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct));
+        Issue? selected = await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync(SITE, "DEV-1", _ct));
+        Assert.NotNull(selected);
+        Assert.Null(await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync("other", "DEV-1", _ct)));
+        Assert.Equal("1", selected.JiraId);
+        Assert.Null(Assert.Single(selected.Entries).Comment);
+        CommentKey logKey = new(SITE, "id:1", "11", 0, false);
+        CommentKey pageKey = new(SITE, "id:1", "", 0, true);
+        CachedComment<string> text = new("viewed", db.Now);
+        CachedComment<CommentPage> page = new(new CommentPage(0, 0, []), db.Now);
+        await db.RunAsync<ICommentCache>(cache => cache.SaveAsync(logKey, text, null, _ct));
+        await db.RunAsync<ICommentCache>(cache => cache.SaveAsync(pageKey, page, null, _ct));
+        Issue revised = selected with
+        {
+            Status = "Closed", TypeId = "9",
+            Entries = [selected.Entries[0] with { Seconds = 60 }, new TimeEntry("44", db.Now, 120, "b", "Ben")]
+        };
+        Report patch = new(SITE, db.Now.AddHours(1), [revised], null);
+        ImportBatch change = new(patch, [], Originals: [selected], IssueVersion: version);
+
+        // Act
+        await db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(change, _ct));
+        Report updated = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
+
+        // Assert
+        Assert.NotEqual(version, updated.Version);
+        Assert.Equal(db.Now, updated.Updated);
+        Assert.Equal(first.Checkpoint, await CheckpointAsync(db));
+        Assert.Equal("Closed", updated.Issues[0].Status);
+        Assert.Equal(180, updated.Issues[0].Entries.Sum(log => log.Seconds));
+        Assert.Equal(["DEV-1", "DEV-2", "DEV-3"], updated.Issues.Select(issue => issue.Key));
+        Assert.All(updated.Issues.Skip(1), issue => Assert.Equal(900, Assert.Single(issue.Entries).Seconds));
+        Assert.Equal(text, await db.ReadAsync<ICommentCache, CachedComment<string>?>(cache =>
+            cache.FindAsync<string>(logKey, _ct)));
+        Assert.Equal(db.Now, (await db.ReadAsync<ICommentCache, CachedComment<CommentPage>?>(cache =>
+            cache.FindAsync<CommentPage>(pageKey, _ct)))?.LoadedAt);
+
+        // Act
+        Exception? stale = await Record.ExceptionAsync(() =>
+            db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(change, _ct)));
+        ImportBatch wrongTask = change with { IssueVersion = updated.Version,
+            Report = patch with { Issues = [first.Report.Issues[1]] } };
+        Exception? wrong = await Record.ExceptionAsync(() =>
+            db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(wrongTask, _ct)));
+        Exception? advances = await Record.ExceptionAsync(() => db.RunAsync<IReportPublisher>(publisher =>
+            publisher.PublishAsync(change with { IssueVersion = updated.Version, Checkpoint = first.Checkpoint }, _ct)));
+
+        // Assert
+        Assert.IsType<DbUpdateConcurrencyException>(stale);
+        Assert.IsType<InvalidOperationException>(wrong);
+        Assert.IsType<InvalidOperationException>(advances);
+        Assert.Equal(updated.Version, await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct)));
+
+        // Act
+        Report reopened = new(SITE, db.Now.AddHours(2), [], null);
+        await db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(
+            new ImportBatch(reopened, [], Originals: [revised], IssueVersion: updated.Version), _ct));
+        Report remaining = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
+
+        // Assert
+        Assert.Equal(["DEV-2", "DEV-3"], remaining.Issues.Select(issue => issue.Key));
+        Assert.Equal(first.Checkpoint, await CheckpointAsync(db));
+        Assert.Null(await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync(SITE, "DEV-1", _ct)));
+        Assert.Equal(text, await db.ReadAsync<ICommentCache, CachedComment<string>?>(cache =>
+            cache.FindAsync<string>(logKey, _ct)));
+    }
+
     /// <summary>Создаёт полную основу с тремя независимыми задачами.</summary>
     private async Task<ImportBatch> SeedAsync(TimelineDatabase db)
     {

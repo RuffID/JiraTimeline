@@ -149,6 +149,7 @@ export function details(row: Row, site: string) {
     el<HTMLAnchorElement>("external").href = link.href;
     link.textContent = item.key + " ↗";
     el("discuss").dataset.issue = item.key;
+    el("issue-refresh-state").textContent = "";
     const info = node("div", "task-info");
     const meta = node("dl", "meta");
     const fields: [string, string | HTMLElement][] = [

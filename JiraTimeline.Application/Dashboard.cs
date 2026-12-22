@@ -68,6 +68,34 @@ public class Dashboard(IReportStore store, IJiraSource source, SyncQueue queue)
         return queue.Start(full: full);
     }
 
+    /// <summary>Принимает только задачу из отчёта, который открыт у администратора.</summary>
+    public async Task<ServiceResult<SyncState>> RefreshIssueAsync(ClaimsPrincipal user, string key, Guid version,
+        CancellationToken ct)
+    {
+        if (!IsAdmin(user))
+        {
+            return ServiceResult<SyncState>.Fail(ServiceError.Unauthorized);
+        }
+
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return ServiceResult<SyncState>.Fail(ServiceError.MissingIssue);
+        }
+
+        Issue? issue = await store.IssueAsync(source.Site, key, ct);
+        if (version == Guid.Empty || version != await store.VersionAsync(source.Site, ct))
+        {
+            return ServiceResult<SyncState>.Fail(ServiceError.StaleReport);
+        }
+
+        if (issue is null)
+        {
+            return ServiceResult<SyncState>.Fail(ServiceError.MissingIssue);
+        }
+
+        return queue.Start(issueRefresh: new IssueRefresh(issue, version));
+    }
+
     /// <summary>Читает счётчик без повторной передачи задач.</summary>
     public ServiceResult<SyncState> Status(ClaimsPrincipal user)
     {

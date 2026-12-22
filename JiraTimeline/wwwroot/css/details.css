@@ -66,6 +66,8 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .drawer-head a { font-weight: 700; color: var(--jt-brand); text-decoration: none; }
 .drawer-head a:hover { text-decoration: underline; }
+.drawer-head > a { min-width: 0; overflow-wrap: anywhere; }
+.issue-refresh-state:not(:empty) { flex: none; margin-bottom: 10px; }
 /* Карточка ограничена окном. Списания прокручиваются отдельно от заголовка,
  * а на низком экране у длинного описания появляется собственная прокрутка. */
 .drawer[open] { display: flex; flex-direction: column; overflow: hidden; }

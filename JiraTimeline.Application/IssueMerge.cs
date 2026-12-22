@@ -49,7 +49,7 @@ internal static class IssueMerge
     }
 
     /// <summary>Не создаёт повторную публикацию из-за перекрытия интервалов и служебных полей профиля.</summary>
-    private static bool SameContent(Issue saved, Issue merged)
+    internal static bool SameContent(Issue saved, Issue merged)
     {
         Issue comparable = merged with
         {

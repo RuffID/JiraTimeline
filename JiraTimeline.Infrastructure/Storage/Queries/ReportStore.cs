@@ -40,15 +40,30 @@ public class ReportStore(
             return [];
         }
 
-        return await imports.Query(asNoTracking: true).Where(row => row.Site == site)
+        IQueryable<IssueRow> affected = imports.Query(asNoTracking: true).Where(row => row.Site == site)
             .SelectMany(row => row.Issues)
-            .Where(issue => ids.Contains(issue.JiraId!) || issue.Entries.Any(entry => logs.Contains(entry.Id)))
-            .Select(issue => new Issue(issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
-                issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
-                issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
-                    entry.AuthorId, entry.Author, null, null, null)).ToList(),
-                issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null) { JiraId = issue.JiraId })
-            .ToListAsync(ct);
+            .Where(issue => ids.Contains(issue.JiraId!) || issue.Entries.Any(entry => logs.Contains(entry.Id)));
+
+        return await ForMerge(affected).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct)
+    {
+        IQueryable<IssueRow> selected = imports.Query(asNoTracking: true).Where(row => row.Site == site)
+            .SelectMany(row => row.Issues).Where(issue => issue.Key == key);
+
+        return ForMerge(selected).SingleOrDefaultAsync(ct);
+    }
+
+    /// <summary>Сохраняет постоянный ID для сравнения, исключая комментарии и данные профилей.</summary>
+    private static IQueryable<Issue> ForMerge(IQueryable<IssueRow> issues)
+    {
+        return issues.Select(issue => new Issue(issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
+            issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
+            issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
+                entry.AuthorId, entry.Author, null, null, null)).ToList(),
+            issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null) { JiraId = issue.JiraId });
     }
 
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
