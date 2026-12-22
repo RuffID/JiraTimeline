@@ -1,4 +1,5 @@
 @page "/login"
+@using JiraTimeline.Application
 @model JiraTimeline.Pages.LoginModel
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
 <!doctype html>
@@ -23,11 +24,13 @@
         </h1>
         <div>
             <label for="login">Логин</label>
-            <input class="form-control" id="login" name="login" autocomplete="username" required maxlength="200" autofocus />
+            <input class="form-control" id="login" name="login" autocomplete="username" required autofocus
+                   minlength="@AccountCredentialRules.MIN_LOGIN_LENGTH" maxlength="@AccountCredentialRules.MAX_LOGIN_LENGTH" />
         </div>
         <div>
             <label for="password">Пароль</label>
-            <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" required />
+            <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" required
+                   minlength="@AccountCredentialRules.MIN_PASSWORD_LENGTH" maxlength="@AccountCredentialRules.MAX_PASSWORD_LENGTH" />
         </div>
         <div class="form-check">
             <input class="form-check-input" type="checkbox" id="rememberMe" name="rememberMe" value="true" />

@@ -60,12 +60,12 @@ public class ConfigurationTests
     /// <summary>Неверные учётные данные не устанавливают cookie даже при совпадении одного поля.</summary>
     [Theory]
     [InlineData("admin", "wrong")]
-    [InlineData("unknown", "example")]
+    [InlineData("unknown", "Example1!")]
     [InlineData(null, null)]
     public async Task DeniesInvalidLogin(string? login, string? password)
     {
         // Arrange
-        BootstrapOptions settings = new() { Login = "admin", Password = "example" };
+        BootstrapOptions settings = new() { Login = "admin", Password = "Example1!" };
         AdminSession admin = new(Options.Create(settings), NullLogger<AdminSession>.Instance, TimeProvider.System);
         DefaultHttpContext context = new();
 

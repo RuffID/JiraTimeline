@@ -22,6 +22,7 @@ namespace JiraTimeline.Tests.Web;
 /// <summary>Создаёт штатные регистрации сайта без хоста и заменяет ввод-вывод для вызовов страниц.</summary>
 internal class PageServices : IAsyncDisposable, IScheduleStore
 {
+    public const string ADMIN_PASSWORD = "Synthetic1!password";
     private readonly ServiceProvider _provider;
     private readonly AsyncServiceScope _scope;
     private readonly List<AsyncServiceScope> _requests = [];
@@ -39,7 +40,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
 
     /// <summary>Изолирует файлы узла во временном каталоге, который можно сохранить между запусками.</summary>
     public PageServices(bool replaceStores = true, ImageClient? transport = null,
-        DirectoryInfo? root = null, string password = "synthetic-password", string environment = "Production")
+        DirectoryInfo? root = null, string password = ADMIN_PASSWORD, string environment = "Production")
     {
         Transport = transport ?? new ImageClient();
         if (root is null)

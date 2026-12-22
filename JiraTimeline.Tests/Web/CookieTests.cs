@@ -137,7 +137,7 @@ public class CookieTests : IDisposable
         DateTimeOffset now = START.AddHours(hours);
 
         // Act
-        await using (PageServices changed = new(root: _root, password: "another-synthetic-password"))
+        await using (PageServices changed = new(root: _root, password: "Another2!password"))
         {
             var rejected = await RequestAsync(changed, cookie, now);
 
@@ -209,11 +209,11 @@ public class CookieTests : IDisposable
 
         if (rememberMe.HasValue)
         {
-            await page.OnPostLoginAsync("demo", "synthetic-password", rememberMe.Value);
+            await page.OnPostLoginAsync("demo", PageServices.ADMIN_PASSWORD, rememberMe.Value);
         }
         else
         {
-            await page.OnPostLoginAsync("demo", "synthetic-password");
+            await page.OnPostLoginAsync("demo", PageServices.ADMIN_PASSWORD);
         }
 
         return Assert.Single(page.Response.GetTypedHeaders().SetCookie);

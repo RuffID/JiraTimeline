@@ -80,7 +80,7 @@ public class RegistrationTests
         Assert.Equal(0, login.Response.Headers.SetCookie.Count);
 
         // Act
-        JsonResult accepted = await login.OnPostLoginAsync("demo", "synthetic-password");
+        JsonResult accepted = await login.OnPostLoginAsync("demo", PageServices.ADMIN_PASSWORD);
 
         // Assert
         Assert.Null(accepted.StatusCode);

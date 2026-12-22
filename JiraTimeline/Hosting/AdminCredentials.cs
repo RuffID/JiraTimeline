@@ -8,7 +8,8 @@ namespace JiraTimeline.Hosting;
 public class AdminCredentials : IDisposable
 {
     public const string VERSION_CLAIM = "credentials-version";
-    private const string INVALID = "Проверьте Bootstrap. Логин от 1 до 200 символов, пароль от 15 символов и отличается от логина.";
+    private const string INVALID = "Проверьте Bootstrap. Логин от 4 до 20 символов. Пароль от 8 до 100 символов, "
+        + "содержит строчную и заглавную буквы, цифру и спецсимвол и отличается от логина.";
     private readonly ILogger<AdminCredentials> _logger;
     private readonly AdminSessionVersions _versions;
     private readonly IDisposable _watch;

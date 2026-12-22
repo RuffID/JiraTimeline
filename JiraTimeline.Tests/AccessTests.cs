@@ -31,34 +31,36 @@ public class AccessTests : IDisposable
     {
         // Arrange
         ConfigurationFile file = new();
-        string first = new('a', 15);
-        file.Change(first);
+        const string FIRST = "Test1!ab";
+        file.Change(FIRST);
         AdminSessionVersions versions = new(_root, new EphemeralDataProtectionProvider());
         using AdminCredentials credentials = new(file, versions, NullLogger<AdminCredentials>.Instance);
         ClaimsPrincipal original = Ticket(credentials);
 
         // Act
-        file.Change(first);
-        file.Change(new string('b', 14));
+        file.Change(FIRST);
+        file.Change("MissingDigitsHere!");
+        file.Change("Valid1!password", "abc");
         file.Change("administrator-test");
         file.Change(null);
 
         // Assert
         Assert.True(credentials.Current(original));
-        Assert.Equal(first, credentials.Value.Password);
+        Assert.Equal(FIRST, credentials.Value.Password);
+        Assert.Equal("administrator-test", credentials.Value.Login);
 
         // Act
-        string second = new('c', 16);
-        file.Change(second);
+        const string SECOND = "Next2!password";
+        file.Change(SECOND);
         ClaimsPrincipal current = Ticket(credentials);
 
         // Assert
         Assert.False(credentials.Current(original));
         Assert.True(credentials.Current(current));
-        Assert.Equal(second, credentials.Value.Password);
+        Assert.Equal(SECOND, credentials.Value.Password);
 
         // Act
-        file.Change(first);
+        file.Change(FIRST);
 
         // Assert
         Assert.False(credentials.Current(original));
@@ -66,12 +68,14 @@ public class AccessTests : IDisposable
     }
 
     /// <summary>Запрещает старт без исходного пригодного пароля.</summary>
-    [Fact]
-    public void StopsOnInvalidInitialCredentials()
+    [Theory]
+    [InlineData("short")]
+    [InlineData("MissingDigitsHere!")]
+    public void StopsOnInvalidInitialCredentials(string password)
     {
         // Arrange
         ConfigurationFile file = new();
-        file.Change("short");
+        file.Change(password);
         AdminSessionVersions versions = new(_root, new EphemeralDataProtectionProvider());
 
         // Act
@@ -79,7 +83,8 @@ public class AccessTests : IDisposable
 
         // Assert
         Assert.IsType<InvalidOperationException>(error);
-        Assert.DoesNotContain("short", error.Message);
+        Assert.DoesNotContain(password, error.Message);
+        Assert.Empty(_root.EnumerateFiles());
     }
 
     /// <summary>Проверяет доверенный адрес, прямое обращение, отключение и лишний переход.</summary>
@@ -156,9 +161,9 @@ public class AccessTests : IDisposable
         public bool IsDirectory => false;
 
         /// <summary>Передаёт новую пару либо повреждённый JSON.</summary>
-        public void Change(string? password)
+        public void Change(string? password, string login = "administrator-test")
         {
-            _bytes = JsonSerializer.SerializeToUtf8Bytes(new { Bootstrap = new { Login = "administrator-test", Password = password } });
+            _bytes = JsonSerializer.SerializeToUtf8Bytes(new { Bootstrap = new { Login = login, Password = password } });
             if (password is null)
             {
                 _bytes = "{"u8.ToArray();
