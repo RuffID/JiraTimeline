@@ -37,6 +37,7 @@ internal sealed class ReportStoreStub : IReportStore, IReportPublisher
     public bool Reject { get; init; }
     public bool Restored { get; private set; }
     public List<ReportWindow?> Reads { get; } = [];
+    public Func<ReportWindow, Report>? ReadPage { get; set; }
     public List<(string Kind, string Search, int Offset)> Searches { get; } = [];
 
     /// <inheritdoc />
@@ -63,6 +64,11 @@ internal sealed class ReportStoreStub : IReportStore, IReportPublisher
     public Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null)
     {
         Reads.Add(window);
+        if (window is not null && ReadPage is not null)
+        {
+            return Task.FromResult(ReadPage(window));
+        }
+
         return Task.FromResult(Saved ?? new Report(site, null, [], null));
     }
 

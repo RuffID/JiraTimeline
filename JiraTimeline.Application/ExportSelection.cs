@@ -1,0 +1,98 @@
+using System.Security.Claims;
+using JiraTimeline.Application.Models;
+
+namespace JiraTimeline.Application;
+
+/// <summary>Восстанавливает выборку администратора из одной публикации без запуска синхронизации.</summary>
+public class ExportSelection(IReportStore store, IJiraSource source)
+{
+    /// <summary>Читает все страницы периода и сохраняет порядок задач на экране.</summary>
+    public async Task<ServiceResult<Report>> ReadAsync(ClaimsPrincipal user, ExportQuery? query, CancellationToken ct)
+    {
+        if (!Dashboard.IsAdmin(user))
+        {
+            return ServiceResult<Report>.Fail(ServiceError.Unauthorized);
+        }
+
+        if (query is null || query.Version == Guid.Empty || query.Start >= query.End ||
+            query.Keys is not { Length: > 0 } || query.Keys.Any(string.IsNullOrWhiteSpace) ||
+            query.Entries < 0 || query.Seconds < 0 || query.Filters?.Length > 32767)
+        {
+            return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+        }
+
+        HashSet<string> missing = new(query.Keys, StringComparer.Ordinal);
+        if (missing.Count != query.Keys.Length)
+        {
+            return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+        }
+
+        Dictionary<string, Issue> found = new(StringComparer.Ordinal);
+        ReportWindow window = new(query.Start.ToUniversalTime(), query.End.ToUniversalTime(), query.Done, 0, query.Version);
+        Report? first = null;
+        long seconds = 0;
+        long entries = 0;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            Report page = await store.LoadAsync(source.Site, ct, window);
+            if (page.Version != query.Version)
+            {
+                return ServiceResult<Report>.Fail(ServiceError.StaleReport);
+            }
+
+            first ??= page;
+            foreach (Issue issue in page.Issues)
+            {
+                if (!missing.Remove(issue.Key))
+                {
+                    continue;
+                }
+
+                if (query.Done && (issue.Resolved < window.Start || issue.Resolved >= window.End))
+                {
+                    return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+                }
+
+                List<TimeEntry> logs = issue.Entries.Where(entry =>
+                    (string.IsNullOrEmpty(query.Author) || entry.AuthorId == query.Author) &&
+                    (query.Done || entry.Started >= window.Start && entry.Started < window.End)).ToList();
+                if (logs.Count == 0 && (!query.Done || !string.IsNullOrEmpty(query.Author)))
+                {
+                    return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+                }
+
+                found.Add(issue.Key, issue with { Entries = logs });
+                entries += logs.Count;
+                seconds += logs.Sum(entry => (long)entry.Seconds);
+            }
+
+            if (missing.Count == 0 || !page.More || page.Issues.Count == 0)
+            {
+                break;
+            }
+
+            window = window with { Offset = window.Offset + page.Issues.Count };
+        }
+
+        if (missing.Count > 0 || entries != query.Entries || seconds != query.Seconds)
+        {
+            return ServiceResult<Report>.Fail(ServiceError.StaleReport);
+        }
+
+        if (query.ProjectKeys is not null)
+        {
+            HashSet<string> projects = found.Values.Select(issue => issue.Project).ToHashSet();
+            if (projects.Count != query.ProjectKeys.Length || !projects.SetEquals(query.ProjectKeys))
+            {
+                return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+            }
+        }
+
+        return ServiceResult<Report>.Success(first with
+        {
+            Issues = query.Keys.Select(key => found[key]).ToList(),
+            More = false
+        });
+    }
+}

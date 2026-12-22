@@ -1,3 +1,5 @@
+import type { ExportQuery } from "../api/models.js";
+
 type Result<T> = { success: true; data: T } | { success: false; message: string };
 
 export class RequestError extends Error {
@@ -20,9 +22,30 @@ export async function sendJsonRequest<T>(handler: string, token?: string, body?:
         cache: "no-store", signal,
         body
     });
+    return readJson<T>(response);
+}
+
+async function readJson<T>(response: Response): Promise<T> {
     if (response.status === 429) throw new RequestError(429, "Слишком много попыток. Повторите через минуту.");
     if (!response.headers.get("content-type")?.includes("application/json")) {
         throw new RequestError(response.status, "Сессия устарела или сервер недоступен. Откройте страницу заново.");
     }
     return unwrapOrThrow<T>(response, await response.json());
+}
+
+export async function downloadWorkbook(token: string, payload: ExportQuery, signal: AbortSignal): Promise<Blob> {
+    if (!token) throw new RequestError(401, "Войдите заново для выгрузки отчёта.");
+    const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const response = await fetch("?handler=Export", {
+        method: "POST", cache: "no-store", signal,
+        headers: { "X-CSRF-TOKEN": token, "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+    if (response.ok && response.headers.get("content-type")?.split(";")[0] === mime) {
+        const file = await response.blob();
+        if (file.size) return file;
+    } else {
+        await readJson<unknown>(response);
+    }
+    throw new RequestError(response.status, "Не удалось получить файл Excel.");
 }

@@ -4,6 +4,7 @@ import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
 import { needsReport, readPeriod } from "../state/publication.js";
 import { bindDiscussion } from "./discussion.js";
+import { bindExport, setExportLoading, cancelExport } from "./export.js";
 
 let session: Session;
 let timer: number | undefined;
@@ -59,6 +60,7 @@ async function action(work: () => Promise<void>) {
 
 function clearSession() {
     loading?.abort();
+    cancelExport();
     epoch++;
     window.clearTimeout(timer);
     const target = el("app").dataset.loginUrl;
@@ -85,6 +87,7 @@ async function load(id: number) {
     setReport(data);
     loaded = data;
     el("app").classList.remove("loading-period");
+    setExportLoading(false);
     stamp = data.updated ? "Обновлено " + dateLabel(data.updated) : "Нет загрузок";
     el("stamp").textContent = stamp;
     if (data.warning) el("warning").textContent = data.warning;
@@ -139,6 +142,7 @@ async function refreshSession() {
 async function reload(id: number) {
     window.clearTimeout(timer);
     el("app").classList.add("loading-period");
+    setExportLoading(true);
     el("stamp").textContent = "Загрузка отчёта…";
     setSyncBusy(true);
     await load(id);
@@ -195,6 +199,7 @@ async function sync(handler: "Sync" | "Restore" | "RefreshIssue" = "Sync", form?
 }
 
 function init() {
+    bindExport(() => session.token, notice, clearSession);
     bindDashboard(() => void action(() => reload(++epoch)), clearSession);
     el("issue-refresh").onclick = () => {
         const key = el("discuss").dataset.issue;

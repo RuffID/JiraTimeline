@@ -23,6 +23,7 @@ import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
 import { projectLabel } from "../ui/identity.js";
 import { renderHelpTooltip } from "../shared/helpTooltip.js";
+import { setExportRows } from "./export.js";
 
 const pageSize = 50;
 let report: Report | undefined;
@@ -113,6 +114,7 @@ function render(resetPage = false) {
     const active = drill ? { ...filters, values: { ...filters.values, project: drill } } : filters;
     rows = selectRows(report.issues, range, active);
     const groups = projects ? groupProjects(rows, report.projects, prefs.projectOrder, prefs.projectDescending) : undefined;
+    setExportRows(report.version, range, active, rows, groups);
     const length = groups?.length ?? rows.length;
     page = Math.min(page, Math.max(0, Math.ceil(length / pageSize) - 1));
     const offset = page * pageSize;

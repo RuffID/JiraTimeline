@@ -47,6 +47,7 @@
         <symbol id="i-done" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6"/></symbol>
         <symbol id="i-users" viewBox="0 0 24 24"><path d="M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20v-1a7 5 0 0 1 14 0v1M17 5a4 4 0 0 1 0 7m1 3a5 5 0 0 1 3 5"/></symbol>
         <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+        <symbol id="i-excel" viewBox="0 0 24 24"><path d="M4 3h16v8M4 3v18h7M4 8h16M4 13h7M9 8v13M17 13v8m-4-4 4 4 4-4"/></symbol>
     </defs>
 </svg>
 <noscript>Для отчёта включите JavaScript.</noscript>
@@ -151,6 +152,10 @@
                     <input type="search" class="form-control" id="find" name="find" data-find placeholder="Найти задачу…" />
                 </div>
                 <button class="control" data-filters aria-controls="filters" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#i-filter"/></svg> Фильтры <span data-count></span></button>
+                <button type="button" class="control excel" data-export disabled title="Скачать все строки с учётом фильтров в формате XLSX">
+                    <svg class="glyph" aria-hidden="true"><use href="#i-excel"/></svg>
+                    <span data-export-label aria-live="polite">Excel</span>
+                </button>
                 <div class="sort help-group" data-sorting>
                     <label class="visually-hidden" for="order">Сортировка</label>
                     <select class="form-select" id="order" name="order" data-order><option value="spent">По времени</option><option value="resolved">По решению</option><option value="created">По созданию</option><option value="key">По ключу</option><option value="summary">По названию</option><option value="project">По проекту</option><option value="assignee">По исполнителю</option><option value="duration">По длительности</option><option value="status">По статусу</option><option value="priority">По приоритету</option><option value="type">По типу</option></select>

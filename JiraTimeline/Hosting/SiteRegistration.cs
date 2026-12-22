@@ -3,6 +3,7 @@ using System.Security.Principal;
 using System.Threading.RateLimiting;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Publishing;
+using JiraTimeline.Export;
 using JiraTimeline.Infrastructure.Jira;
 using JiraTimeline.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authentication;
@@ -45,6 +46,8 @@ public static class SiteRegistration
         services.AddScoped<SyncService>();
         services.AddScoped<ScheduleService>();
         services.AddScoped<Dashboard>();
+        services.AddScoped<ExportSelection>();
+        services.AddScoped<ReportExport>();
         services.AddScoped<DetailsService>();
         services.AddScoped<DiscussionService>();
         services.AddScoped<ImageService>();

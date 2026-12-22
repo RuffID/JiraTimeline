@@ -7,6 +7,8 @@ public enum ServiceError
     Busy,
     StaleReport,
     InvalidRange,
+    InvalidExport,
+    ExportFailed,
     InvalidSchedule,
     MissingEntry,
     MissingIssue,

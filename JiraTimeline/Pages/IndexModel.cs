@@ -1,5 +1,6 @@
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
+using JiraTimeline.Export;
 using JiraTimeline.Hosting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Mvc;
@@ -10,8 +11,26 @@ namespace JiraTimeline.Pages;
 /// <summary>Защищённый отчёт и команды администратора.</summary>
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery csrf,
-    ScheduleService schedule, DetailsService details, DiscussionService discussion, ImageService images) : PageModel
+    ScheduleService schedule, DetailsService details, DiscussionService discussion, ImageService images,
+    ReportExport export) : PageModel
 {
+    /// <summary>Отдаёт книгу текущей выборки или стандартный JSON с причиной отказа.</summary>
+    public async Task<IActionResult> OnPostExportAsync([FromBody] ExportQuery? query, CancellationToken ct)
+    {
+        if (!ModelState.IsValid)
+        {
+            query = null;
+        }
+
+        ServiceResult<byte[]> result = await export.CreateAsync(User, query, ct);
+        if (result.Error is not null)
+        {
+            return result.ToJson();
+        }
+
+        return File(result.Data!, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "JiraTimeline.xlsx");
+    }
+
     /// <summary>Гостя направляет на отдельную страницу входа.</summary>
     public IActionResult OnGet()
     {

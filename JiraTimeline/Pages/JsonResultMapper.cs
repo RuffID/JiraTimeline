@@ -18,6 +18,8 @@ public static class JsonResultMapper
         {
             ServiceError.Unauthorized => (401, "Войдите с логином и паролем администратора."),
             ServiceError.InvalidRange => (400, "Проверьте границы периода и страницу отчёта."),
+            ServiceError.InvalidExport => (400, "Проверьте параметры выгрузки или выберите меньший период."),
+            ServiceError.ExportFailed => (500, "Не удалось создать файл Excel. Повторите выгрузку позже."),
             ServiceError.Busy => (409, "Синхронизация уже выполняется."),
             ServiceError.StaleReport => (409, "Отчёт изменился. Обновите страницу и повторите действие."),
             ServiceError.InvalidSchedule => (400, "Укажите состояние расписания и время в формате ЧЧ:ММ."),

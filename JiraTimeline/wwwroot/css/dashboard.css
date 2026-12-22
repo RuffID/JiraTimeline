@@ -67,6 +67,9 @@
 .workspace { min-width: 0; }
 .loading-period .stats, .loading-period .viewport { visibility: hidden; }
 .toolbar { padding: 18px 20px 10px; }
+.toolbar .excel { background: #107554; border-color: transparent; color: white; }
+.toolbar .excel:hover:enabled { background: #095e44; border-color: transparent; }
+.toolbar .excel[aria-busy="true"] { cursor: progress; }
 .mode { min-width: 191px; }
 .search { position: relative; margin-left: auto; flex: 1 1 180px; max-width: 370px; }
 .search .glyph { position: absolute; top: 11px; left: 12px; color: var(--jt-muted); }

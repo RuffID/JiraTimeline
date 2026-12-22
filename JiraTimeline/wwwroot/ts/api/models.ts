@@ -1,3 +1,17 @@
+export interface ExportQuery {
+    version: string;
+    start: string;
+    end: string;
+    done: boolean;
+    timeZone: string;
+    keys: string[];
+    author: string | null;
+    filters: string | null;
+    entries: number;
+    seconds: number;
+    projectKeys: string[] | null;
+}
+
 export interface IssueComment {
     id: string;
     author: string;
