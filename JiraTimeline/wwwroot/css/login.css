@@ -22,3 +22,14 @@
 .login label { display: block; margin-bottom: 7px; font-weight: 600; }
 .login .notice { margin: 0; border-radius: var(--jt-small-radius); }
 .login button { margin-top: 6px; font-size: .95rem; }
+
+body:not(.theme-classic) .auth { background: transparent; }
+body:not(.theme-classic) .login {
+    background: var(--glass);
+    border-color: var(--edge);
+}
+body:not(.theme-classic) .login .form-check-input:checked {
+    background-color: var(--solid);
+    border-color: var(--solid);
+}
+.theme-aurora .login { backdrop-filter: blur(15px); }

@@ -1,5 +1,7 @@
 import { el } from "../shared/dom.js";
 import { sendJsonRequest } from "../shared/http.js";
+import { loadPreferences } from "../state/preferences.js";
+import { applyTheme } from "../ui/themes.js";
 
 async function login(form: HTMLFormElement, target: string) {
     const button = el<HTMLButtonElement>("signin");
@@ -21,6 +23,7 @@ async function login(form: HTMLFormElement, target: string) {
 }
 
 function init() {
+    applyTheme(loadPreferences().theme);
     const form = el<HTMLFormElement>("login");
     const target = form.dataset.target;
     if (!target) throw new Error("Не задана страница отчёта.");

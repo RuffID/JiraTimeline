@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { failure, flush, installDom, replaceGlobal, success } from "./dom.mts";
+import { storageKey } from "../../artifacts/frontend/state/preferences.js";
 
 test("вход требует токен, разблокирует форму после отказа и очищает её при успехе", async t => {
-    const { document, field, redirects } = installDom(t);
+    const { document, field, redirects, saved } = installDom(t);
+    const settings = JSON.stringify({ theme: "midnight", filters: { text: "P-7" } });
+    saved.set(storageKey, settings);
     const form = field("login");
     form.dataset.target = "/dashboard";
     let resets = 0;
@@ -22,6 +25,8 @@ test("вход требует токен, разблокирует форму п
     const fetch = t.mock.method(globalThis, "fetch", async () => replies.shift());
     await import("../../artifacts/frontend/pages/login.js");
     document.dispatchEvent(new Event("DOMContentLoaded"));
+    assert.equal(document.body.classList.contains("theme-midnight"), true);
+    assert.equal(document.body.dataset.bsTheme, "dark");
     const submit = () => {
         const event = new Event("submit", { cancelable: true });
         form.onsubmit(event);
@@ -50,6 +55,7 @@ test("вход требует токен, разблокирует форму п
     assert.equal(options.headers["X-CSRF-TOKEN"], token);
     assert.equal(options.body.get("rememberMe"), "true");
     assert.equal(resets, 1);
+    assert.equal(saved.get(storageKey), settings);
     assert.deepEqual(redirects, ["/dashboard"]);
 });
 
@@ -184,7 +190,11 @@ test("сессия, фильтры, обновление, настройки и 
     assert.notEqual(field("stamp").textContent, stamp);
     assert.equal(calls.length, 15);
 
+    field("appearance").click();
+    const options = field("theme-options");
+    options.onclick({ target: options.children.find(item => item.dataset.themeOption === "midnight") });
     await field("logout").onclick();
+    assert.equal(JSON.parse(saved.get(storageKey)).theme, "midnight");
     assert.equal(calls.at(-1).handler, "Logout");
     for (const index of [4, 5, 6, 8, 11, 13, 15]) {
         assert.equal(calls[index].method, "POST");

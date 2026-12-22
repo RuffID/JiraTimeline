@@ -118,6 +118,12 @@
 
 [dashboard.ts](../../JiraTimeline/wwwroot/ts/pages/dashboard.ts) строит [справочники](../../JiraTimeline/wwwroot/ts/state/catalog.ts) до фильтрации. [selectRows](../../JiraTimeline/wwwroot/ts/state/report.ts) формирует выборку, [groups.ts](../../JiraTimeline/wwwroot/ts/state/groups.ts) рассчитывает проекты и авторов. Периоды [range.ts](../../JiraTimeline/wwwroot/ts/state/range.ts) полуоткрытые, границы календарные в зоне браузера. Общие итоги и группировка охватывают все отобранные строки независимо от страницы. В [localStorage](../../JiraTimeline/wwwroot/ts/state/preferences.ts) записываются предпочтения по ключу `jira-timeline.preferences.v1`.
 
+[Графики](../../JiraTimeline/wwwroot/ts/ui/charts.ts) получают те же интервалы и суммы, что и верхняя сводка. [Ряды данных](../../JiraTimeline/wwwroot/ts/state/charts.ts) строятся до постраничного разбиения по всем задачам или проектам с положительной суммой списаний.
+
+[Настройки отчёта](../../JiraTimeline/wwwroot/ts/state/preferences.ts) задают порядок тем. При открытии отчёта и [страницы входа](../../JiraTimeline/wwwroot/ts/pages/login.ts) `loadPreferences` читает общую запись из `localStorage`. Если хранилище недоступно, поле `theme` отсутствует или значение неизвестно, применяется `classic` («Оригинал»).
+
+[Переключатель](../../JiraTimeline/wwwroot/ts/ui/themes.ts) при примерке меняет только стили, а при выборе передаёт тему отчёту для сохранения. Страница входа применяет тему без перезаписи настроек. [Стили тем](../../JiraTimeline/wwwroot/css/themes.css) подключаются последними на обеих страницах. Midnight и Graphite используют общую тёмную палитру компонентов и тёмный режим Bootstrap.
+
 ## Диагностика
 
 | Наблюдение | Где искать причину |

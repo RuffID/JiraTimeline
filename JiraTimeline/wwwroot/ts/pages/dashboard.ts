@@ -5,7 +5,7 @@ import { refreshDiscussion } from "./discussion.js";
 import { el } from "../shared/dom.js";
 import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
-import { isChart, isView, preferences, storageKey } from "../state/preferences.js";
+import { isChart, isView, loadPreferences, preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
 import { catalogs, directory, typeSelection, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
@@ -16,6 +16,7 @@ import { resizeColumns } from "../ui/columns.js";
 import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
 import { bindChoices, bindTypeMode, refreshChoices } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
+import { bindThemes } from "../ui/themes.js";
 import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
 import { projectLabel } from "../ui/identity.js";
@@ -264,9 +265,9 @@ function bindHints() {
 }
 
 export function bindDashboard(reload: () => void, unauthorized: () => void) {
-    try { prefs = preferences(localStorage.getItem(storageKey)); }
-    catch { prefs = preferences(null); }
+    prefs = loadPreferences();
     filters = prefs.filters;
+    bindThemes(prefs.theme, theme => { prefs.theme = theme; persist(); });
     taskOrders = Array.from(el<HTMLSelectElement>("order").options);
     const inactive = el<HTMLInputElement>("hide-inactive");
     inactive.checked = prefs.hideInactive;

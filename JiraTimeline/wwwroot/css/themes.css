@@ -1,0 +1,374 @@
+/* Образцы в меню используют тот же фон, что и страница. */
+.theme-aurora {
+    --scene:
+        radial-gradient(circle, #63409516 .65px, transparent .9px) 0 0 / 6px 6px,
+        radial-gradient(ellipse 52% 70% at 92% 4%, #87eee0b3, transparent 78%),
+        radial-gradient(ellipse 58% 64% at 7% 3%, #c4a4ffcf, transparent 80%),
+        radial-gradient(ellipse 52% 70% at 70% 108%, #bda8ffc4, transparent 84%),
+        linear-gradient(132deg, #f8f3ff 11%, #c6e4ff 62%, #eae5ff);
+    --accent: #5540c9;
+    --glass: #ffffffb8;
+    --edge: #ffffffdb;
+}
+.theme-blueprint {
+    --scene:
+        radial-gradient(circle, #386c9c35 .9px, transparent 1.15px) center / 14px 14px,
+        linear-gradient(#5484ae12 1px, transparent 1px) center / 70px 70px,
+        linear-gradient(90deg, #5484ae12 1px, transparent 1px) center / 70px 70px,
+        linear-gradient(145deg, #e5f2ff, #d3e6f7 65%, #e9f4fe);
+    --accent: #245cbe;
+    --glass: #f9fcffed;
+    --edge: #abc9e5;
+}
+.theme-mesh {
+    --scene:
+        radial-gradient(ellipse 37% 68% at 9% 12%, #ffb59ec9, transparent 85%),
+        radial-gradient(ellipse 43% 65% at 78% -10%, #cba7ffd9, transparent 88%),
+        radial-gradient(ellipse 45% 73% at 104% 80%, #ffabcb, transparent 89%),
+        radial-gradient(ellipse 52% 57% at 26% 103%, #d0c0ff, transparent 85%),
+        linear-gradient(120deg, #fff4d9, #ffdbed 46%, #ffe1c9);
+    --accent: #913580;
+    --glass: #fffcfbe0;
+    --edge: #ffffffed;
+}
+.theme-graphite {
+    --scene:
+        radial-gradient(ellipse 42% 72% at 8% 9%, #465262, transparent 82%),
+        radial-gradient(ellipse 48% 64% at 74% -10%, #101318, transparent 88%),
+        radial-gradient(ellipse 40% 74% at 106% 74%, #394954, transparent 88%),
+        radial-gradient(ellipse 48% 58% at 30% 105%, #34393e, transparent 85%),
+        linear-gradient(125deg, #191d23, #262f39 48%, #101317);
+    --accent: #a4c4e3;
+    --glass: #1c2229e6;
+    --edge: #d3e2f321;
+}
+.theme-porcelain {
+    --scene:
+        radial-gradient(ellipse 42% 68% at 7% 9%, #b7c5d2, transparent 83%),
+        radial-gradient(ellipse 48% 70% at 69% -14%, #fffef9, transparent 86%),
+        radial-gradient(ellipse 38% 80% at 105% 77%, #b9c3cf, transparent 88%),
+        radial-gradient(ellipse 52% 62% at 25% 103%, #d7d4cb, transparent 85%),
+        linear-gradient(125deg, #f8f8f6, #e1e6eb 53%, #f9f9f7);
+    --accent: #36546e;
+    --glass: #ffffffdc;
+    --edge: #ffffffed;
+}
+.theme-sage {
+    --scene:
+        radial-gradient(ellipse 42% 75% at 4% 12%, #9db9a5, transparent 84%),
+        radial-gradient(ellipse 46% 65% at 77% -8%, #efd3a4, transparent 88%),
+        radial-gradient(ellipse 51% 76% at 102% 80%, #8fb5ad, transparent 83%),
+        radial-gradient(ellipse 52% 56% at 30% 104%, #d0c29f, transparent 84%),
+        linear-gradient(125deg, #f8f0d7, #e0e9d8 51%, #f4edd7);
+    --accent: #2e6253;
+    --glass: #fffef5db;
+    --edge: #fffff2de;
+}
+.theme-midnight {
+    --scene:
+        radial-gradient(circle, #d9e7ff29 .75px, transparent 1px) 0 0 / 47px 47px,
+        radial-gradient(circle, #a9d8ff20 .8px, transparent 1px) 11px 9px / 31px 31px,
+        radial-gradient(ellipse 55% 85% at 3% -9%, #553692, transparent 82%),
+        radial-gradient(ellipse 42% 70% at 100% 5%, #16465c, transparent 82%),
+        radial-gradient(ellipse 68% 58% at 70% 110%, #292266, transparent 80%),
+        #0e1327;
+    --accent: #ae9bff;
+    --glass: #1b2038eb;
+    --edge: #ffffff26;
+}
+.theme-classic {
+    --scene: #f4f6fb;
+    --accent: #5045cf;
+    --glass: white;
+    --edge: #dde4ee;
+}
+
+/* Кнопка и панель остаются в шапке, вне прокрутки таблицы. */
+.masthead { position: relative; z-index: 8; }
+.masthead > .wrap { position: relative; }
+.theme-trigger .glyph { color: var(--jt-brand); }
+.theme-panel {
+    position: absolute;
+    z-index: 20;
+    right: 160px;
+    top: calc(100% - 6px);
+    width: min(335px, 100%);
+    padding: 10px;
+    max-height: calc(100dvh - 100px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 18px 54px #1616362b, 0 2px 6px #1616360a;
+}
+.theme-panel h2 { font-size: 1rem; padding: 6px 10px 10px; }
+.theme-option {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr) 18px;
+    align-items: center;
+    width: 100%;
+    padding: 10px;
+    text-align: left;
+    gap: 12px;
+    border-radius: var(--jt-small-radius);
+}
+.theme-option:hover { background: var(--jt-soft); }
+.theme-option:focus-visible { outline-offset: -2px; }
+.theme-option[aria-pressed="true"] { background: var(--jt-tint); }
+.theme-option[aria-pressed="true"]::after {
+    content: "";
+    width: 8px;
+    height: 14px;
+    border: solid var(--jt-brand);
+    border-width: 0 2px 2px 0;
+    transform: translateX(4px) rotate(45deg);
+}
+.theme-label { display: grid; gap: 3px; line-height: 1.3; }
+.theme-label .muted { font-size: .75rem; }
+.theme-sample {
+    display: block;
+    position: relative;
+    height: 44px;
+    background: var(--scene);
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px #50558324;
+}
+.theme-sample::before, .theme-sample::after {
+    content: "";
+    position: absolute;
+    border-radius: 4px;
+}
+.theme-sample::before {
+    inset: 12px 7px 5px;
+    background: var(--glass);
+    border: 1px solid var(--edge);
+    box-shadow: 0 2px 5px #1e294820;
+}
+.theme-sample::after {
+    inset: 18px 26px 23px 13px;
+    background: var(--accent);
+    box-shadow: 0 6px color-mix(in srgb, var(--accent) 50%, transparent),
+                0 12px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+@media (max-width: 940px) {
+    .theme-trigger { width: var(--jt-control); padding: 0; flex: none; }
+    .theme-trigger span { display: none; }
+    .theme-panel { right: 0; }
+}
+@media (max-width: 490px) {
+    .masthead .primary { width: var(--jt-control); flex: none; }
+    .masthead .primary span { display: none; }
+    .masthead > .wrap { --jt-control: 34px; }
+    .theme-option { gap: 8px; padding-inline: 8px; }
+}
+
+/* Меняем только оформление отчёта. Закреплённые колонки и окна остаются непрозрачными. */
+body:not(.theme-classic) {
+    --jt-brand: var(--accent);
+    --jt-work: var(--accent);
+    --jt-shadow: 0 6px 24px #2c315712, 0 1px 3px #2c315709;
+    --bs-body-color: var(--jt-ink);
+    --bs-border-color: var(--jt-line);
+    color: var(--jt-ink);
+    background: var(--scene);
+    background-attachment: fixed;
+    min-height: 100vh;
+}
+body:not(.theme-classic) :is(.masthead, .stat, .workspace) {
+    background: var(--glass);
+    border-color: var(--edge);
+}
+body:not(.theme-classic) .stat:first-child {
+    background: linear-gradient(115deg, var(--glass), var(--jt-tint));
+}
+body:not(.theme-classic) .stat:hover:enabled { border-color: var(--jt-brand); }
+body:not(.theme-classic) .report-chart {
+    background: linear-gradient(125deg, var(--jt-tint), var(--jt-paper) 55%);
+}
+body:not(.theme-classic) .brand-mark,
+body:not(.theme-classic) .logged,
+body:not(.theme-classic) .meter::before {
+    background: linear-gradient(135deg, var(--highlight), var(--solid));
+}
+body:not(.theme-classic) .control.primary { color: white; background: var(--solid); }
+body:not(.theme-classic) .control.primary:hover:enabled { background: var(--solid-hover); }
+body:not(.theme-classic) .segments { background: color-mix(in srgb, var(--jt-paper) 84%, var(--jt-brand)); }
+body:not(.theme-classic) .trend-bar { background: color-mix(in srgb, var(--jt-brand) 38%, var(--jt-paper)); }
+body:not(.theme-classic) .trend-column:is(.peak, :hover) .trend-bar { background: var(--jt-brand); }
+body:not(.theme-classic) .chart-area { background: linear-gradient(color-mix(in srgb, var(--jt-brand) 34%, transparent), transparent); }
+body:not(.theme-classic) .chart-item.selected { background: color-mix(in srgb, var(--series) 16%, var(--jt-paper)); }
+
+body.theme-aurora {
+    --solid: #5540c9;
+    --solid-hover: #4231ac;
+    --highlight: #8571f5;
+    --jt-muted: #495773;
+}
+.theme-aurora :is(.masthead, .stat, .workspace) { backdrop-filter: blur(15px); }
+body.theme-blueprint {
+    --solid: #245cbe;
+    --solid-hover: #144792;
+    --highlight: #4a97e8;
+    --jt-ink: #122e50;
+    --jt-muted: #3b5873;
+    --jt-hover: #174e9c;
+    --jt-tint: #e4f0ff;
+    --jt-life: #c3defa;
+    --jt-soft: #edf5fd;
+    --jt-line: #ccdded;
+    --jt-radius: 10px;
+    --jt-small-radius: 6px;
+}
+body.theme-mesh {
+    --solid: #913580;
+    --solid-hover: #742764;
+    --highlight: #df7698;
+    --jt-ink: #3c233f;
+    --jt-muted: #694d67;
+    --jt-hover: #79286a;
+    --jt-tint: #fae7f2;
+    --jt-life: #eed1e7;
+    --jt-soft: #faf2f7;
+    --jt-line: #eadce5;
+    --jt-radius: 22px;
+    --jt-small-radius: 13px;
+}
+
+body:is(.theme-graphite, .theme-porcelain) {
+    --jt-radius: 12px;
+    --jt-small-radius: 7px;
+}
+body.theme-graphite {
+    --solid: #426380;
+    --solid-hover: #50718e;
+    --highlight: #b6ccde;
+    --jt-canvas: #171b20;
+    --jt-paper: #1e242b;
+    --jt-ink: #f0f3f6;
+    --jt-muted: #bdc9d4;
+    --jt-line: #3c4651;
+    --jt-soft: #2a323b;
+    --jt-hover: #d3e7fb;
+    --jt-tint: #303e4d;
+    --jt-life: #415870;
+    --jt-done: #86d6bc;
+}
+body.theme-porcelain {
+    --solid: #36546e;
+    --solid-hover: #263f54;
+    --highlight: #7d96ac;
+    --jt-ink: #1e2a35;
+    --jt-muted: #475866;
+    --jt-hover: #223f59;
+    --jt-tint: #e4ecf2;
+    --jt-life: #c4d4e0;
+    --jt-soft: #f1f4f6;
+    --jt-line: #d6dfe6;
+}
+body.theme-sage {
+    --solid: #2e6253;
+    --solid-hover: #204c40;
+    --highlight: #87aa88;
+    --jt-ink: #1f382f;
+    --jt-muted: #455d51;
+    --jt-paper: #fffef9;
+    --jt-hover: #1f493c;
+    --jt-tint: #e1ecdc;
+    --jt-life: #c4dcc7;
+    --jt-soft: #f1f4eb;
+    --jt-line: #d8e1d6;
+    --jt-done: #146f69;
+}
+:is(.theme-graphite, .theme-porcelain, .theme-sage) :is(.board, .tasks) {
+    --head: var(--jt-soft);
+    --rule: var(--jt-line);
+}
+:is(.theme-graphite, .theme-porcelain, .theme-sage) :is(.board-item:is(:hover, :focus-visible), .tasks tbody tr:is(:hover, :focus-within)) {
+    --row: var(--jt-tint);
+}
+:is(.theme-graphite, .theme-porcelain, .theme-sage) .report-chart {
+    --series-1: #529989;
+    --series-2: #c89553;
+    --series-3: #7a8aa8;
+    --series-4: #b37458;
+    --series-5: #98a36b;
+}
+
+body.dark-palette {
+    color-scheme: dark;
+    --jt-danger: #ffacb7;
+    --jt-shadow: 0 8px 26px #05092133;
+    --bs-body-bg: var(--jt-paper);
+    --bs-secondary-color: var(--jt-muted);
+}
+body.theme-midnight {
+    --solid: #6951cc;
+    --solid-hover: #765fe0;
+    --highlight: #b7a7ff;
+    --jt-canvas: #0e1327;
+    --jt-paper: #1b2038;
+    --jt-ink: #f0f3ff;
+    --jt-muted: #bdc7e0;
+    --jt-line: #39435f;
+    --jt-soft: #262e49;
+    --jt-hover: #d3c7ff;
+    --jt-tint: #352f5c;
+    --jt-life: #4b4377;
+    --jt-done: #5de3c0;
+}
+.dark-palette .theme-panel { box-shadow: 0 18px 54px #05062080; }
+.dark-palette .stat:nth-child(3) .glyph { color: #ffbf78; }
+.dark-palette .notice { color: #ffbdc6; background: #472539; }
+.dark-palette .form-control::placeholder { color: #a6b0ce; }
+.dark-palette .hint .btn { border-color: #687694; }
+.dark-palette .hint .btn:is(:hover, [aria-expanded="true"]),
+.dark-palette .popup .form-check-input:checked { background-color: var(--solid); }
+.dark-palette .choice:enabled:hover,
+.dark-palette .meta dt,
+.dark-palette .entry:is(:hover, :focus-visible),
+.dark-palette .catalog-row:nth-child(even) { background-color: var(--jt-soft); }
+.dark-palette .choice-popup { background-color: var(--jt-paper); }
+.dark-palette :is(.choice, .choice-list button).priority-choice {
+    background-color: color-mix(in srgb, var(--priority) 20%, var(--jt-paper));
+}
+.dark-palette .entry-note { border-color: var(--jt-line); }
+.dark-palette .catalog-card { background: var(--jt-tint); color: var(--jt-hover); }
+.dark-palette .catalog-card:nth-child(3n+2) { background: #143f42; color: #80ebce; }
+.dark-palette .catalog-card:nth-child(3n) { background: #20365a; color: #abd4ff; }
+.dark-palette .meter { background: var(--jt-line); }
+.dark-palette .status-tag { background: var(--tone-bg, #37445d); color: var(--tone-ink, #dce5f7); }
+.dark-palette .tone-green { --tone-ink: #86edca; --tone-bg: #18433e; }
+.dark-palette .tone-yellow { --tone-ink: #ffd789; --tone-bg: #503c21; }
+.dark-palette .tone-blue { --tone-ink: #a4d0ff; --tone-bg: #203e65; }
+.dark-palette .tone-blue-gray { --tone-ink: #c1d9f4; --tone-bg: #334865; }
+.dark-palette .tone-red { --tone-ink: #ffacbc; --tone-bg: #562b42; }
+.theme-midnight :is(.board, .tasks) { --head: #222b46; --rule: #303957; }
+.theme-midnight .board-item:is(:hover, :focus-visible),
+.theme-midnight .tasks tbody tr:is(:hover, :focus-within) { --row: #302f52; }
+.dark-palette .logged { box-shadow: 0 0 0 1px #201d42; }
+.dark-palette .column-grip::after { background: #606b8b; }
+.dark-palette .tick.weekend { background-color: #ec6c8910; }
+.dark-palette .axis .tick.weekend,
+.dark-palette .histogram .trend-column.weekend .trend-date,
+.dark-palette .chart-point.weekend .chart-tick { color: #ff9aaf; }
+.theme-midnight .report-chart {
+    --series-1: #38cdbc;
+    --series-2: #ffc470;
+    --series-3: #64a7ff;
+    --series-4: #fb83a5;
+    --series-5: #d784f5;
+}
+.dark-palette .chart-peak { background-color: #143f42; }
+.dark-palette .chart-point.current { background-color: #bdafff21; }
+.dark-palette .chart-point.weekend { background-color: #ec6c8914; }
+.dark-palette .chart-point.weekend.current { background-color: #ec6c8930; }
+.dark-palette .chart-dot { background-color: var(--jt-paper); }
+.dark-palette .current .chart-dot { background-color: var(--jt-brand); border-color: var(--jt-paper); }
+.theme-midnight .chart-ring { box-shadow: 0 0 0 9px #ab93ff0d, 0 12px 32px #08082850; }
+
+/* Всплывающие подсказки используют утилиты Bootstrap с RGB-переменными. */
+.dark-palette > .position-fixed.bg-white {
+    --bs-white-rgb: 27, 32, 56;
+    --bs-light-rgb: 38, 46, 73;
+    --bs-dark-rgb: 240, 243, 255;
+    --bs-black-rgb: 240, 243, 255;
+    --bs-primary-rgb: 174, 155, 255;
+}

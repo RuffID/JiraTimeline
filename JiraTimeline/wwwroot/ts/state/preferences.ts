@@ -5,6 +5,8 @@ import type { ProjectOrder } from "./groups.js";
 export const storageKey = "jira-timeline.preferences.v1";
 export type ReportView = "board" | "table" | "charts";
 export type ChartType = "bars" | "line" | "ring";
+export const themes = ["classic", "midnight", "aurora", "blueprint", "mesh", "graphite", "porcelain", "sage"] as const;
+export type Theme = typeof themes[number];
 
 export function isView(value: unknown): value is ReportView {
     return value === "board" || value === "table" || value === "charts";
@@ -19,6 +21,7 @@ export interface Preferences {
     filters: Filters;
     view: ReportView;
     chart: ChartType;
+    theme: Theme;
     hideInactive: boolean;
     mergeTypes: boolean;
     mergeInsightTypes?: boolean;
@@ -29,9 +32,17 @@ export interface Preferences {
     projectDescending: boolean;
 }
 
+export function loadPreferences(): Preferences {
+    let raw: string | null;
+    try { raw = localStorage.getItem(storageKey); }
+    catch { return preferences(null); }
+    return preferences(raw);
+}
+
 /** Период и открытая задача всегда принадлежат только текущей вкладке. */
 export function preferences(raw: string | null): Preferences {
-    const p: Preferences = { filters: defaults(), view: "board", chart: "bars", fit: false, center: false, hideInactive: false,
+    const p: Preferences = { filters: defaults(), view: "board", chart: "bars", theme: "classic",
+        fit: false, center: false, hideInactive: false,
         mergeTypes: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
     let data: Partial<Preferences> & { board?: boolean };
@@ -41,6 +52,7 @@ export function preferences(raw: string | null): Preferences {
     if (isView(data.view)) p.view = data.view;
     else if (data.board === false) p.view = "table";
     if (isChart(data.chart)) p.chart = data.chart;
+    if (data.theme && themes.includes(data.theme)) p.theme = data.theme;
     if (typeof data.mergeInsightTypes === "boolean") p.mergeInsightTypes = data.mergeInsightTypes;
     for (const key of ["fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes"] as const) {
         if (typeof data[key] === "boolean") p[key] = data[key];
