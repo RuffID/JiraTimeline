@@ -93,13 +93,23 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
                 }
             } else {
                 title.textContent = "Задачи · " + selected.length;
-                for (const row of selected) {
-                    const item = line(row.issue.summary, row.issue.key, hours(row.spent));
-                    addTypeIcon(item, row.issue.typeId, row.issue.type);
-                    item.append(badge(row.issue));
-                    item.dataset.taskKey = row.issue.key;
-                    list.append(item);
+                const more = node("button", "control w-100", "Показать ещё");
+                let offset = 0;
+                function appendTasks() {
+                    more.remove();
+                    const batch = selected.slice(offset, offset + 60);
+                    for (const row of batch) {
+                        const item = line(row.issue.summary, row.issue.key, hours(row.spent));
+                        addTypeIcon(item, row.issue.typeId, row.issue.type);
+                        item.append(badge(row.issue));
+                        item.dataset.taskKey = row.issue.key;
+                        list.append(item);
+                    }
+                    offset += batch.length;
+                    if (offset < selected.length) list.append(more);
                 }
+                more.onclick = appendTasks;
+                appendTasks();
             }
         }
         list.onclick = event => {
@@ -118,6 +128,7 @@ export function insights(kind: string, rows: Row[], projects: JiraProject[] | nu
         draw();
     }
     if (!list.childElementCount && content.contains(list)) list.append(node("p", "muted", "Нет данных для выбранных условий."));
-    dialog.showModal();
+    dialog.dataset.kind = kind;
+    if (!dialog.open) dialog.showModal();
     list.scrollTop = 0;
 }

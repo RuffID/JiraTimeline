@@ -39,7 +39,13 @@ public class DetailsService(
         }
 
         DateTimeOffset now = clock.GetUtcNow();
-        if (entry.Checked > now.AddDays(-1))
+        DateTimeOffset cutoff = now.AddDays(-1);
+        if (entry.Retry)
+        {
+            cutoff = now.AddMinutes(-10);
+        }
+
+        if (entry.Checked > cutoff)
         {
             return entry.Image;
         }
@@ -47,18 +53,22 @@ public class DetailsService(
         using CancellationTokenSource budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(8));
 
-        Avatar? avatar;
+        AvatarDownload result;
         try
         {
-            avatar = await reader.LoadAsync(entry.Url, budget.Token);
+            result = await reader.LoadAsync(entry.Url, budget.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            avatar = null;
+            result = AvatarDownload.Failed;
         }
 
-        await store.CacheAsync(source.Site, id, entry.Url, avatar, now, ct);
+        await store.CacheAsync(source.Site, id, entry.Url, result, now, ct);
+        if (result.Retry)
+        {
+            return entry.Image;
+        }
 
-        return avatar;
+        return result.Image;
     }
 }

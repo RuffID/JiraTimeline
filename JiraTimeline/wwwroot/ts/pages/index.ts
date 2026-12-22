@@ -1,7 +1,8 @@
 import type { Report, Session, SyncState, ScheduleSettings } from "../api/models.js";
 import { dateLabel, el } from "../shared/dom.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
-import { bindDashboard, setReport } from "./dashboard.js";
+import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
+import { needsReport, readPeriod } from "../state/publication.js";
 import { bindDiscussion } from "./discussion.js";
 
 let session: Session;
@@ -9,6 +10,8 @@ let timer: number | undefined;
 let epoch = 0;
 let scheduleRequest = 0;
 let stamp = "";
+let loaded: Report | undefined;
+let loading: AbortController | undefined;
 
 function notice(message = "") {
     el("error").textContent = message;
@@ -20,7 +23,7 @@ async function action(work: () => Promise<void>) {
     try {
         await work();
     } catch (error) {
-        if (error instanceof RequestError && (error.status === 401 || error.status === 400) && session?.authenticated) {
+        if (error instanceof RequestError && error.status === 401 && session?.authenticated) {
             clearSession();
             return;
         }
@@ -35,6 +38,7 @@ async function action(work: () => Promise<void>) {
 }
 
 function clearSession() {
+    loading?.abort();
     epoch++;
     window.clearTimeout(timer);
     const target = el("app").dataset.loginUrl;
@@ -44,14 +48,32 @@ function clearSession() {
 }
 
 async function load(id: number) {
-    const data = await sendJsonRequest<Report>("Report");
-    if (id !== epoch) return;
+    loading?.abort();
+    const request = loading = new AbortController();
+    const query = reportQuery();
+    const previous = loaded?.index ? { version: loaded.version, index: loaded.index } : undefined;
+    let data: Report;
+    try {
+        data = await readPeriod((offset, version) =>
+            sendJsonRequest<Report>("Report", undefined, undefined,
+                { ...query, offset: String(offset), ...(version ? { version } : {}) }, request.signal), previous);
+    } catch (error) {
+        if (request.signal.aborted || id !== epoch) return;
+        throw error;
+    }
+    if (id !== epoch || request.signal.aborted) return;
+    setReport(data);
+    loaded = data;
+    el("app").classList.remove("loading-period");
     stamp = data.updated ? "Обновлено " + dateLabel(data.updated) : "Нет загрузок";
     el("stamp").textContent = stamp;
-    setReport(data);
+    el("warning").textContent = data.warning ?? "";
+    el("warning").hidden = !data.warning;
+    el("backup").hidden = !data.previousUpdated;
+    el("backup-date").textContent = data.previousUpdated ? "Предыдущий отчёт от " + dateLabel(data.previousUpdated) : "";
 }
 
-async function status(id: number, previousRevision: number | null) {
+async function status(id: number) {
     const state = await sendJsonRequest<SyncState>("Status");
     if (id !== epoch) return;
     const button = el<HTMLButtonElement>("sync");
@@ -59,15 +81,16 @@ async function status(id: number, previousRevision: number | null) {
     button.classList.toggle("busy", state.running);
     if (state.running) {
         const prefix = state.scheduled ? "По расписанию · " : "";
-        el("stamp").textContent = prefix + (state.projectsOnly ? "Загрузка справочника проектов…"
+        el("stamp").textContent = state.restoring ? "Восстановление отчёта…" : prefix + (state.projectsOnly ? "Загрузка справочника проектов…"
             : state.projects ? "Проектов " + state.projects + " · загружено задач " + state.count : "Обновление проектов…");
-        timer = window.setTimeout(() => action(() => status(id, null)), 1800);
+        timer = window.setTimeout(() => action(() => status(id)), 1800);
         return;
     }
     el("stamp").textContent = stamp;
+    if (needsReport(loaded?.version, state) || el("app").classList.contains("loading-period")) await load(id);
+    if (id !== epoch) return;
     if (state.error) notice(state.error);
-    else if (previousRevision !== state.revision) await load(id);
-    if (id === epoch) timer = window.setTimeout(() => action(() => status(id, state.revision)), 30000);
+    timer = window.setTimeout(() => action(() => status(id)), 30000);
 }
 
 async function refreshSession() {
@@ -82,11 +105,16 @@ async function refreshSession() {
     }
     el("app").hidden = false;
     el<HTMLButtonElement>("sync").disabled = true;
-    const before = await sendJsonRequest<SyncState>("Status");
-    if (id !== epoch) return;
+    await reload(id);
+}
+
+async function reload(id: number) {
+    window.clearTimeout(timer);
+    el("app").classList.add("loading-period");
+    el("stamp").textContent = "Загрузка отчёта…";
+    el<HTMLButtonElement>("sync").disabled = true;
     await load(id);
-    if (id !== epoch) return;
-    await status(id, before.revision);
+    if (id === epoch) await status(id);
 }
 
 async function schedule(save: boolean) {
@@ -126,20 +154,29 @@ async function schedule(save: boolean) {
     }
 }
 
-async function sync() {
+async function sync(restore?: FormData) {
     const id = ++epoch;
     window.clearTimeout(timer);
     el<HTMLButtonElement>("sync").disabled = true;
     try {
-        await sendJsonRequest<SyncState>("Sync", session.token);
+        await sendJsonRequest<SyncState>(restore ? "Restore" : "Sync", session.token, restore);
     } catch (error) {
-        if (!(error instanceof RequestError && error.status === 409)) throw error;
+        if (restore || !(error instanceof RequestError && error.status === 409)) throw error;
     }
-    await status(id, null);
+    await status(id);
 }
 
 function init() {
-    bindDashboard();
+    bindDashboard(() => void action(() => reload(++epoch)), clearSession);
+    el("restore").onclick = () => {
+        if (!loaded?.previousUpdated) return;
+        const date = dateLabel(loaded.previousUpdated);
+        if (!window.confirm("Вернуть отчёт от " + date + "? Текущий отчёт займёт его место в резервной копии. Данные в Jira не изменятся.")) return;
+        const form = new FormData();
+        form.set("version", loaded.version);
+        el<HTMLDialogElement>("preferences").close();
+        void action(() => sync(form));
+    };
     bindDiscussion(() => session.token, clearSession);
     el("settings").onclick = () => schedule(false);
     el("schedule").onsubmit = event => {

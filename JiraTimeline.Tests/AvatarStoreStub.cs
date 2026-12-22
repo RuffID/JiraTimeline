@@ -48,21 +48,27 @@ internal sealed class AvatarStoreStub(bool available) : IDetailStore, IAvatarRea
     }
 
     /// <inheritdoc />
-    public Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct)
+    public Task CacheAsync(string site, string id, string url, AvatarDownload result, DateTimeOffset now, CancellationToken ct)
     {
-        _entry = new AvatarSource(url, image, now);
+        Avatar? image = result.Image;
+        if (result.Retry)
+        {
+            image = _entry.Image;
+        }
+
+        _entry = new AvatarSource(url, image, now, result.Retry);
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<Avatar?> LoadAsync(string url, CancellationToken ct)
+    public Task<AvatarDownload> LoadAsync(string url, CancellationToken ct)
     {
         Downloads++;
         if (available)
         {
-            return Task.FromResult<Avatar?>(new Avatar([1], "image/png"));
+            return Task.FromResult(new AvatarDownload(new Avatar([1], "image/png"), false));
         }
 
-        return Task.FromResult<Avatar?>(null);
+        return Task.FromResult(AvatarDownload.Failed);
     }
 }

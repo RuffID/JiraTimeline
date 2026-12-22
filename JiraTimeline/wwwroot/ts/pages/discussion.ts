@@ -1,9 +1,28 @@
 import type { CommentPage } from "../api/models.js";
+import { changedPage } from "../state/comment.js";
 import { el, node } from "../shared/dom.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { taskDate } from "../state/task.js";
 import { commentText } from "../ui/comment.js";
 import { personLabel } from "../ui/identity.js";
+
+let refreshNote: (() => boolean) | undefined;
+let refreshComments: (() => void) | undefined;
+
+/** Повторно читаем открытые детали только для оставшейся в снимке задачи. */
+export function refreshDiscussion(available: boolean) {
+    const discussion = el<HTMLDialogElement>("discussion");
+    const note = el<HTMLDialogElement>("note");
+    const preview = el<HTMLDialogElement>("preview");
+    if (preview.open) preview.close();
+    if (!available) {
+        if (discussion.open) discussion.close();
+        if (note.open) note.close();
+        return false;
+    }
+    if (discussion.open) refreshComments?.();
+    return note.open && !!refreshNote?.();
+}
 
 function renderPage(page: CommentPage, key: string) {
     const body = el("comments");
@@ -30,11 +49,21 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
     const content = el("note-text");
     const status = el("note-state");
     let request = 0;
-    el("details").onclick = async event => {
+    el("details").onclick = event => {
         if (!(event.target instanceof Element)) return;
         const button = event.target.closest<HTMLButtonElement>("[data-log]");
-        const key = button?.dataset.issue;
-        const id = button?.dataset.log;
+        if (button) void showNote(button);
+    };
+    refreshNote = () => {
+        const button = Array.from(el("details").querySelectorAll<HTMLButtonElement>("[data-log]"))
+            .find(item => item.dataset.log === note.dataset.currentLog);
+        if (button) void showNote(button);
+        else note.close();
+        return !button;
+    };
+    async function showNote(button: HTMLButtonElement) {
+        const key = button.dataset.issue;
+        const id = button.dataset.log;
         if (!key || !id) return;
         const sequence = ++request;
         const active = () => sequence === request && note.open;
@@ -42,7 +71,8 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
         el("note-amount").textContent = button.dataset.amount ?? "";
         content.textContent = "Загрузка…";
         status.textContent = "";
-        note.showModal();
+        note.dataset.currentLog = id;
+        if (!note.open) note.showModal();
         note.scrollTop = 0;
         try {
             const cached = await sendJsonRequest<string>("Comment", undefined, undefined, { key, id });
@@ -55,6 +85,7 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
             if (active()) content.textContent = reason instanceof Error ? reason.message : "Ошибка чтения.";
             return;
         }
+        if (!active()) return;
         const form = new FormData();
         form.set("key", key);
         form.set("id", id);
@@ -67,7 +98,7 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
             if (reason instanceof RequestError && reason.status === 401) return unauthorized();
             if (active()) status.textContent = "Не удалось обновить. Показаны сохранённые данные.";
         }
-    };
+    }
 }
 
 function bindPreview() {
@@ -115,6 +146,8 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     const retry = el("retry");
     const status = el("discussion-status");
     const history: number[] = [];
+    const pages: string[][] = [];
+    let expected: number | undefined;
     const sort = el<HTMLButtonElement>("comment-sort");
     let descending = true;
     let request = 0;
@@ -129,6 +162,16 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
             const page = await sendJsonRequest<CommentPage>("Comments", undefined, undefined,
                 { key, start: String(start), descending: String(descending) });
             if (sequence !== request || !dialog.open) return;
+            const ids = page.comments.map(item => item.id);
+            if (changedPage(pages, index, ids, page.total, expected)) {
+                el("comments").replaceChildren();
+                status.textContent = "Обсуждение изменилось. Нажмите «Повторить», чтобы начать с первой страницы.";
+                retry.hidden = false;
+                retry.onclick = firstPage;
+                return;
+            }
+            expected = page.total;
+            pages[index] = ids;
             history[index] = start;
             renderPage(page, key);
             const end = start + page.comments.length;
@@ -150,7 +193,8 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     }
 
     function firstPage() {
-        history.length = 0;
+        history.length = pages.length = 0;
+        expected = undefined;
         el("comments").replaceChildren();
         el("comment-order").setAttribute("aria-sort", descending ? "descending" : "ascending");
         sort.textContent = descending ? "Дата ↓" : "Дата ↑";
@@ -158,6 +202,7 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
         void show(0, 0);
     }
 
+    refreshComments = firstPage;
     sort.onclick = () => {
         descending = !descending;
         firstPage();

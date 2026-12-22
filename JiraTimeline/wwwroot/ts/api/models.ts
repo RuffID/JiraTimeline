@@ -35,10 +35,23 @@ export interface Issue {
 }
 
 export interface JiraProject { id: string; key: string; name: string }
-export interface Report { site: string; updated: string | null; issues: Issue[]; projects: JiraProject[] | null }
+export interface Participant { id: string; name: string; assigned: number; logs: number; active?: boolean | null }
+export type Labels = Pick<Issue, "type" | "typeId" | "priority" | "priorityColor" | "status" | "statusColor">;
+export interface ReportIndex {
+    tasks: number; entries: number; users: number; participants: Participant[]; labels: Labels[]; unassigned: boolean;
+}
+export interface Report {
+    site: string; updated: string | null; issues: Issue[]; projects: JiraProject[] | null;
+    version: string; previousUpdated: string | null; warning: string | null; index: ReportIndex | null; more: boolean;
+}
+export interface CatalogPage {
+    count: number;
+    items: { key: string; name: string; typeId: string | null; type: string | null; status: string | null;
+        statusColor: string | null; authorId: string | null; started: string | null; seconds: number; active: boolean | null }[];
+}
 export interface SyncState {
     running: boolean; projectsOnly: boolean; count: number; revision: number; error: string | null;
-    scheduled: boolean; projects: number;
+    scheduled: boolean; projects: number; version: string; restoring: boolean;
 }
 export interface ScheduleSettings { enabled: boolean; time: string; serverTime: string; zone: string }
 export interface Session { authenticated: boolean; token: string }

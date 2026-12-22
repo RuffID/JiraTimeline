@@ -84,9 +84,9 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore
     }
 
     /// <inheritdoc />
-    public Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct)
+    public Task CacheAsync(string site, string id, string url, AvatarDownload result, DateTimeOffset now, CancellationToken ct)
     {
-        _avatars[(site, id)] = new AvatarSource(url, image, now);
+        _avatars[(site, id)] = new AvatarSource(url, result.Image, now, result.Retry);
         return Task.CompletedTask;
     }
 }

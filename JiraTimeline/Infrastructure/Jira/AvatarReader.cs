@@ -10,12 +10,12 @@ public class AvatarReader(HttpClient http, IOptions<JiraOptions> options, ILogge
     private const int LIMIT = 256 * 1024;
 
     /// <inheritdoc />
-    public async Task<Avatar?> LoadAsync(string url, CancellationToken ct)
+    public async Task<AvatarDownload> LoadAsync(string url, CancellationToken ct)
     {
         Uri site = new(options.Value.Site);
         if (!Uri.TryCreate(site, url, out Uri? address))
         {
-            return null;
+            return AvatarDownload.Failed;
         }
 
         try
@@ -30,21 +30,26 @@ public class AvatarReader(HttpClient http, IOptions<JiraOptions> options, ILogge
                     continue;
                 }
 
+                if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone)
+                {
+                    return AvatarDownload.Missing;
+                }
+
                 string? type = response.Content.Headers.ContentType?.MediaType;
                 if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > LIMIT
                     || type is not ("image/png" or "image/jpeg" or "image/webp" or "image/gif"))
                 {
-                    return null;
+                    return AvatarDownload.Failed;
                 }
 
                 await response.Content.LoadIntoBufferAsync(LIMIT, ct);
                 byte[] bytes = await response.Content.ReadAsByteArrayAsync(ct);
-                if (bytes.Length == 0)
+                if (ImageReader.DetectType(bytes) != type)
                 {
-                    return null;
+                    return AvatarDownload.Failed;
                 }
 
-                return new Avatar(bytes, type);
+                return new AvatarDownload(new Avatar(bytes, type), false);
             }
         }
         catch (Exception failure) when (failure is HttpRequestException or IOException
@@ -53,7 +58,7 @@ public class AvatarReader(HttpClient http, IOptions<JiraOptions> options, ILogge
             logger.LogWarning("Аватар недоступен. Причина {Kind}", failure.GetType().Name);
         }
 
-        return null;
+        return AvatarDownload.Failed;
     }
 
     /// <summary>Сверяет адрес Jira или CDN аватаров при каждом перенаправлении.</summary>

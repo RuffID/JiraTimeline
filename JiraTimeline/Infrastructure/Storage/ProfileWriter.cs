@@ -1,0 +1,82 @@
+using EFCoreLibrary.Abstractions.Database.Repository.Base;
+using JiraTimeline.Application.Models;
+using JiraTimeline.Infrastructure.Storage.Rows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+
+namespace JiraTimeline.Infrastructure.Storage;
+
+/// <summary>Ставит изменения профилей в общую пакетную запись EF без загрузки байтов изображений.</summary>
+public class ProfileWriter(
+    TimelineContext context,
+    IContextQueryRepository<AvatarRow, TimelineContext> avatars,
+    IContextCreateItemRepository<AvatarRow, TimelineContext> writer)
+{
+    /// <summary>Сохраняет известный статус при чтении обсуждений и сбрасывает кэш только при смене URL.</summary>
+    public async Task StageAsync(string site, IReadOnlyCollection<JiraUser> users, bool fullImport, CancellationToken ct)
+    {
+        IQueryable<AvatarRow> rows = avatars.Query(asNoTracking: true).Where(row => row.Site == site);
+        if (!fullImport)
+        {
+            string[] ids = users.Select(user => user.AccountId).ToArray();
+            rows = rows.Where(row => ids.Contains(row.Id));
+        }
+
+        Dictionary<string, AvatarRow> existing = await rows.Select(row => new AvatarRow
+        {
+            Id = row.Id, Site = row.Site, DisplayName = row.DisplayName, Url = row.Url, Active = row.Active
+        }).ToDictionaryAsync(row => row.Id, ct);
+        List<AvatarRow> added = [];
+        foreach (JiraUser user in users)
+        {
+            if (!existing.TryGetValue(user.AccountId, out AvatarRow? saved))
+            {
+                added.Add(new AvatarRow
+                {
+                    Id = user.AccountId, Site = site, DisplayName = user.DisplayName,
+                    Url = user.AvatarUrl, Active = user.Active
+                });
+                continue;
+            }
+
+            StageExisting(context, saved, user, fullImport);
+        }
+
+        if (added.Count > 0)
+        {
+            writer.CreateRange(added);
+        }
+    }
+
+    /// <summary>Отмечает изменённые поля, не записывая ранее не загруженные байты при прежнем адресе.</summary>
+    public static void StageExisting(TimelineContext context, AvatarRow saved, JiraUser user, bool fullImport)
+    {
+        string? url = user.AvatarUrl;
+        if (!fullImport && string.IsNullOrWhiteSpace(url))
+        {
+            url = saved.Url;
+        }
+
+        bool? active = user.Active ?? saved.Active;
+        if (saved.DisplayName == user.DisplayName && saved.Url == url && saved.Active == active)
+        {
+            return;
+        }
+
+        EntityEntry<AvatarRow> entry = context.Attach(saved);
+        saved.DisplayName = user.DisplayName;
+        saved.Active = active;
+        if (saved.Url != url)
+        {
+            saved.Url = url;
+            saved.Image = null;
+            saved.MediaType = null;
+            saved.Checked = null;
+            saved.Retry = false;
+            entry.Property(row => row.Image).IsModified = true;
+            entry.Property(row => row.MediaType).IsModified = true;
+            entry.Property(row => row.Checked).IsModified = true;
+            entry.Property(row => row.Retry).IsModified = true;
+        }
+    }
+}

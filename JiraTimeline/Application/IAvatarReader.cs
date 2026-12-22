@@ -6,5 +6,5 @@ namespace JiraTimeline.Application;
 public interface IAvatarReader
 {
     /// <summary>Возвращает только поддерживаемые растровые изображения ограниченного размера.</summary>
-    Task<Avatar?> LoadAsync(string url, CancellationToken ct);
+    Task<AvatarDownload> LoadAsync(string url, CancellationToken ct);
 }

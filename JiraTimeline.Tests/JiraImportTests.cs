@@ -77,7 +77,7 @@ public class JiraImportTests
         Assert.NotNull(store.Saved);
         Assert.Equal(4, store.Users.Count);
         Assert.Contains(new JiraUser("owner", "Администратор", "https://example.org/owner.png"), store.Users);
-        Assert.Contains(new JiraUser("inactive", "Олег", null), store.Users);
+        Assert.Contains(new JiraUser("inactive", "Олег", null, false), store.Users);
         Assert.Contains(new JiraUser("bob", "Борис", "https://example.org/bob.png"), store.Users);
         Assert.Contains(new JiraUser("anna", "Анна", "https://example.org/avatar.png"), store.Users);
         Assert.Equal(2, store.Saved.Issues.Count);

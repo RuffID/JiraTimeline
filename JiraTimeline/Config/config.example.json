@@ -5,6 +5,12 @@
   "DatabaseMaintenance": {
     "BackupDirectory": "Backups"
   },
+  "ForwardedHeaders": {
+    "Enabled": false,
+    "KnownProxies": [],
+    "KnownNetworks": [],
+    "ForwardLimit": 1
+  },
   "Bootstrap": {
     "Login": "admin",
     "Password": ""

@@ -44,6 +44,8 @@
 </svg>
 <noscript>Для отчёта включите JavaScript.</noscript>
 <div data-error class="notice" role="alert" hidden></div>
+<div data-warning class="notice" role="alert" hidden></div>
+<div data-change class="notice" role="status" hidden></div>
 
 <div data-app data-login-url="@Url.Page("/Login")" hidden>
     <header class="masthead">
@@ -244,6 +246,10 @@
         </div>
         <div class="catalog-strip" data-catalog-strip></div>
     </section>
+    <section data-backup hidden class="mb-3">
+        <p data-backup-date></p>
+        <button type="button" class="control" data-restore>Вернуть предыдущий отчёт</button>
+    </section>
     <form data-schedule>
         <div class="form-check form-switch mb-3">
             <input id="enabled" name="enabled" data-enabled type="checkbox" class="form-check-input" role="switch" />
@@ -252,7 +258,7 @@
         <label class="form-label" for="time">Время на сервере</label>
         <input id="time" type="time" name="time" data-time class="form-control" required />
         <p data-server-time class="muted mt-2"></p>
-        <p>Если сайт выключен, пропущенная загрузка не повторяется.</p>
+        <p>После пропуска сайт обновит данные, если до следующего запуска больше трёх часов.</p>
         <p data-schedule-error class="notice" role="alert" hidden></p>
         <button class="control primary w-100" data-save disabled>Сохранить</button>
     </form>
@@ -263,6 +269,10 @@
         <button type="button" class="control icon-button" data-dismiss aria-label="Закрыть">
             <svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg>
         </button>
+    </div>
+    <div class="form-check mb-2" data-activity hidden>
+        <input class="form-check-input" id="hide-inactive" name="hideInactive" data-hide-inactive type="checkbox" />
+        <label class="form-check-label" for="hide-inactive">Скрывать из фильтров неактивных в Jira без участия в выбранном периоде</label>
     </div>
     <div class="catalog-tools">
         <label class="visually-hidden" for="catalog-search">Поиск по списку</label>

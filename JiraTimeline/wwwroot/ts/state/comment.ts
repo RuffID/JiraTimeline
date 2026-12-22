@@ -1,5 +1,14 @@
 export type CommentPart = { text: string; href?: string; image?: boolean };
 
+/** При возврате на просмотренную страницу проверяем также прежний порядок её ID. */
+export function changedPage(pages: string[][], index: number, ids: string[], total: number, expected?: number) {
+    if (expected !== undefined && expected !== total) return true;
+    const known = pages[index];
+    if (known && (known.length !== ids.length || known.some((id, i) => ids[i] !== id))) return true;
+    const incoming = new Set(ids);
+    return pages.some((page, i) => i !== index && page.some(id => incoming.has(id)));
+}
+
 // Сохранённые комментарии могут содержать и обычный текст, и обозначения ссылок/вложений Jira.
 const tokens = /\[([^\[\]|\r\n]+)\|(https?:\/\/[^\s\]]+)\]|(?:https?:\/\/|www\.)[^\s<>"«»]+|!([^!\r\n|]+\.(?:png|jpe?g|gif|webp|avif))(?:\|[^!\r\n]*)?!|\[\^([^\]\r\n]+\.(?:png|jpe?g|gif|webp|avif))\]|(?<![\p{L}\p{N}_.\/-])[\p{L}\p{N}_.-]+\.(?:png|jpe?g|gif|webp|avif)\b/giu;
 

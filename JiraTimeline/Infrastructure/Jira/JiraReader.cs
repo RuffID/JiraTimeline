@@ -90,7 +90,13 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options) : 
                     throw new InvalidDataException("Повтор пользователя в справочнике Jira.");
                 }
 
-                users.Add(new JiraUser(id, Required(row, "displayName"), AvatarUrl(row)));
+                bool? active = null;
+                if (row.TryGetProperty("active", out JsonElement flag) && flag.ValueKind != JsonValueKind.Null)
+                {
+                    active = flag.GetBoolean();
+                }
+
+                users.Add(new JiraUser(id, Required(row, "displayName"), AvatarUrl(row), active));
             }
         }
     }

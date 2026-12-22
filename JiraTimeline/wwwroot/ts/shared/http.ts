@@ -12,11 +12,12 @@ function unwrapOrThrow<T>(response: Response, body: Result<T>): T {
     return body.data;
 }
 
-export async function sendJsonRequest<T>(handler: string, token?: string, body?: FormData, query?: Record<string, string>): Promise<T> {
+export async function sendJsonRequest<T>(handler: string, token?: string, body?: FormData,
+    query?: Record<string, string>, signal?: AbortSignal): Promise<T> {
     const response = await fetch("?" + new URLSearchParams({ ...query, handler }), {
         method: token ? "POST" : "GET",
         headers: token ? { "X-CSRF-TOKEN": token } : {},
-        cache: "no-store",
+        cache: "no-store", signal,
         body
     });
     if (response.status === 429) throw new RequestError(429, "Слишком много попыток. Повторите через минуту.");

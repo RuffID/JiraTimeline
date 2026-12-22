@@ -17,15 +17,17 @@ public class AdminSession(IOptions<BootstrapOptions> credentials, ILogger<AdminS
     /// <summary>Проверяет обе части пары без записи ввода в журнал.</summary>
     public async Task<ServiceResult<string>> LoginAsync(HttpContext context, string? login, string? password)
     {
-        bool correctLogin = Same(credentials.Value.Login, login);
-        bool correctPassword = Same(credentials.Value.Password, password);
+        BootstrapOptions current = credentials.Value;
+        bool correctLogin = Same(current.Login, login);
+        bool correctPassword = Same(current.Password, password);
         if (!correctLogin || !correctPassword)
         {
             logger.LogWarning("Отклонена попытка входа");
             return ServiceResult<string>.Fail(ServiceError.Unauthorized);
         }
 
-        ClaimsIdentity identity = new([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], SCHEME);
+        ClaimsIdentity identity = new([new Claim(ClaimTypes.NameIdentifier, "bootstrap"),
+            new Claim(AdminCredentials.VERSION_CLAIM, current.Version)], SCHEME);
         await context.SignInAsync(SCHEME, new ClaimsPrincipal(identity));
         logger.LogInformation("Администратор вошёл в систему");
         return ServiceResult<string>.Success("bootstrap");

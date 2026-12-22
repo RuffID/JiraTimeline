@@ -90,7 +90,7 @@ public class ImageReader(IHttpApiClient api, IHttpClientFactory clients) : IImag
     }
 
     /// <summary>У бинарного ответа может быть общий тип. Разрешаем только известные растровые форматы.</summary>
-    private static string? DetectType(ReadOnlySpan<byte> bytes)
+    internal static string? DetectType(ReadOnlySpan<byte> bytes)
     {
         if (bytes is [137, 80, 78, 71, 13, 10, 26, 10, ..])
         {

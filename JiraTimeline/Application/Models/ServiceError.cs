@@ -5,6 +5,8 @@ public enum ServiceError
 {
     Unauthorized,
     Busy,
+    StaleReport,
+    InvalidRange,
     InvalidSchedule,
     MissingEntry,
     MissingIssue,

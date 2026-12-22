@@ -36,13 +36,17 @@ function inside(range: Period, date: string): boolean {
     return time >= range.start && time < range.end;
 }
 
+export function typeKey(issue: Pick<Issue, "typeId" | "type">): string {
+    return issue.typeId ? "id:" + issue.typeId : "name:" + issue.type;
+}
+
 export function selectRows(issues: Issue[], range: Period, filters: Filters): Row[] {
     const rows: Row[] = [];
     const query = filters.text.trim().toLowerCase();
     const f = filters.values;
     for (const issue of issues) {
         if (query && !(issue.key + " " + issue.summary).toLowerCase().includes(query)) continue;
-        if (f.project && issue.project !== f.project || f.type && issue.type !== f.type) continue;
+        if (f.project && issue.project !== f.project || f.type && typeKey(issue) !== f.type) continue;
         if (f.assignee && (issue.assigneeId || "-") !== f.assignee) continue;
         if (f.priority && issue.priority !== f.priority || f.status && issue.status !== f.status) continue;
         if (filters.mode === "done" && !inside(range, issue.resolved)) continue;
@@ -86,8 +90,14 @@ export function buckets(logs: Entry[], parts: Tick[]): number[] {
     const sums: number[] = parts.map(() => 0);
     for (const log of logs) {
         const time = Date.parse(log.started);
-        const i = parts.findIndex(part => time >= part.start && time < part.end);
-        if (i !== -1) sums[i] += log.seconds;
+        let low = 0;
+        let high = parts.length;
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2);
+            if (parts[middle].end <= time) low = middle + 1;
+            else high = middle;
+        }
+        if (low < parts.length && time >= parts[low].start && time < parts[low].end) sums[low] += log.seconds;
     }
     return sums;
 }

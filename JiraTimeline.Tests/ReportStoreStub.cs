@@ -9,9 +9,29 @@ internal sealed class ReportStoreStub : IReportStore
     public Report? Saved { get; set; }
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];
     public bool Reject { get; init; }
+    public bool Restored { get; private set; }
 
     /// <inheritdoc />
-    public Task<Report> LoadAsync(string site, CancellationToken ct)
+    public Task<Guid> VersionAsync(string site, CancellationToken ct)
+    {
+        return Task.FromResult(Saved?.Version ?? Guid.Empty);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> RestoreAsync(string site, Guid expected, CancellationToken ct)
+    {
+        Restored = Saved?.Version == expected;
+        return Task.FromResult(Restored);
+    }
+
+    /// <inheritdoc />
+    public Task<CatalogPage> CatalogAsync(string site, string kind, string search, int offset, CancellationToken ct)
+    {
+        return Task.FromResult(new CatalogPage(0, []));
+    }
+
+    /// <inheritdoc />
+    public Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null)
     {
         return Task.FromResult(Saved ?? new Report(site, null, [], null));
     }

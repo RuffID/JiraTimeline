@@ -17,8 +17,10 @@ public static class JsonResultMapper
         (int code, string message) = result.Error switch
         {
             ServiceError.Unauthorized => (401, "Войдите с логином и паролем администратора."),
+            ServiceError.InvalidRange => (400, "Проверьте границы периода и страницу отчёта."),
             ServiceError.Busy => (409, "Синхронизация уже выполняется."),
-            ServiceError.InvalidSchedule => (400, "Укажите время обновления в формате ЧЧ:ММ."),
+            ServiceError.StaleReport => (409, "Отчёт изменился. Откройте настройки заново."),
+            ServiceError.InvalidSchedule => (400, "Укажите состояние расписания и время в формате ЧЧ:ММ."),
             ServiceError.MissingEntry => (404, "Списание отсутствует в текущем отчёте."),
             ServiceError.MissingIssue => (404, "Задача или страница отсутствует в текущем отчёте."),
             ServiceError.DiscussionUnavailable => (502, "Не удалось получить данные из Jira. Попробуйте ещё раз."),

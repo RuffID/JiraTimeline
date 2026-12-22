@@ -24,5 +24,5 @@ public interface IDetailStore
     Task<AvatarSource?> FindAsync(string site, string id, CancellationToken ct);
 
     /// <summary>Записывает результат только при неизменном источнике.</summary>
-    Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct);
+    Task CacheAsync(string site, string id, string url, AvatarDownload result, DateTimeOffset now, CancellationToken ct);
 }

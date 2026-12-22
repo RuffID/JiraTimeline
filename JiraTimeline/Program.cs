@@ -13,6 +13,12 @@ if (builder.Environment.IsDevelopment())
 builder.AddTimeline();
 
 await using WebApplication app = builder.Build();
+_ = app.Services.GetRequiredService<AdminCredentials>();
+ForwardedHeadersOptions proxy = app.Services.GetRequiredService<ForwardedHeadersOptions>();
+if (proxy.ForwardedHeaders != Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.None)
+{
+    app.UseForwardedHeaders(proxy);
+}
 app.UseExceptionHandler(error => error.Run(async context =>
 {
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;

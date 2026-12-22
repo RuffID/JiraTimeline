@@ -38,6 +38,12 @@ export function manualPeriod(from: string, until: string): Period | undefined {
     return month.start === start && month.end === end ? month : { start, end, scale: "custom" };
 }
 
+/** Даже при ошибке ввода обе границы в форме должны соответствовать показанным итогам. */
+export function appliedPeriod(from: string, until: string, current: Period) {
+    const next = manualPeriod(from, until);
+    return { valid: !!next, range: next ?? current };
+}
+
 export function shiftRange(range: Period, by: number): Period {
     if (range.scale !== "custom") return period(range.scale, range.start, by);
     const days = Math.round((range.end - range.start) / 86400000);
@@ -95,7 +101,12 @@ export function ticks(range: Period): Tick[] {
 const shortMonth = new Intl.DateTimeFormat("ru-RU", { month: "short" });
 const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short" });
 
-/** Место в единицах размера шрифта. Подпись всегда остаётся по центру своего столбика. */
+/** Минимальный размер действует только при наличии списаний. */
+export function trendHeight(value: number, peak: number) {
+    return value > 0 ? Math.max(5, 100 * value / peak) : 0;
+}
+
+/** Подпись остаётся по центру своего столбика. */
 export function trendLabels(parts: Tick[], widthEm: number): string[] {
     if (!parts.length) return [];
     const unit = parts[0].unit;

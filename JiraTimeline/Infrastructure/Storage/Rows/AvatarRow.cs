@@ -10,4 +10,6 @@ public class AvatarRow
     public byte[]? Image { get; set; }
     public string? MediaType { get; set; }
     public DateTimeOffset? Checked { get; set; }
+    public bool? Active { get; set; }
+    public bool Retry { get; set; }
 }

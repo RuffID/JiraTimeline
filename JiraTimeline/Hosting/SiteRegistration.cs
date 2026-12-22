@@ -30,11 +30,11 @@ public static class SiteRegistration
 
         IServiceCollection services = builder.Services;
         services.AddRazorPages();
-        services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SyncQueue>();
         services.AddScoped<SyncService>();
         services.Configure<HostOptions>(options => options.ServicesStartConcurrently = false);
         services.AddStorage(builder.Configuration, builder.Environment.ContentRootPath);
+        services.AddHostedService<SiteBindingService>();
         services.AddHostedService<SyncWorker>();
         services.AddScoped<IScheduleStore, ScheduleStore>();
         services.AddScoped<ScheduleService>();
@@ -43,16 +43,19 @@ public static class SiteRegistration
         services.AddScoped<IDetailStore, DetailStore>();
         services.AddScoped<DetailsService>();
         services.AddScoped<DiscussionService>();
-        services.AddAdmin(builder.Configuration);
+        services.AddAdmin();
+        ProxySettings proxy = builder.Configuration.GetSection("ForwardedHeaders").Get<ProxySettings>() ?? new();
+        services.AddSingleton(proxy.Build());
         services.AddJira(builder.Configuration);
     }
 
     /// <summary>Короткая серверная сессия и ограничение попыток входа с одного адреса.</summary>
-    private static void AddAdmin(this IServiceCollection services, IConfiguration config)
+    private static void AddAdmin(this IServiceCollection services)
     {
-        services.AddOptions<BootstrapOptions>().Bind(config.GetRequiredSection("Bootstrap"))
-            .Validate(value => !string.IsNullOrWhiteSpace(value.Login) && !string.IsNullOrWhiteSpace(value.Password),
-                "Заполните Bootstrap.Login и Bootstrap.Password.").ValidateOnStart();
+        services.AddSingleton(provider => new AdminCredentials(
+            provider.GetRequiredService<IWebHostEnvironment>().ContentRootFileProvider,
+            provider.GetRequiredService<ILogger<AdminCredentials>>()));
+        services.AddScoped(provider => Options.Create(provider.GetRequiredService<AdminCredentials>().Value));
 
         services.AddScoped<AdminSession>();
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
@@ -63,6 +66,16 @@ public static class SiteRegistration
             options.Cookie.SameSite = SameSiteMode.Strict;
             options.ExpireTimeSpan = TimeSpan.FromHours(8);
             options.SlidingExpiration = false;
+            options.Events.OnValidatePrincipal = context =>
+            {
+                AdminCredentials current = context.HttpContext.RequestServices.GetRequiredService<AdminCredentials>();
+                if (!current.Current(context.Principal))
+                {
+                    context.RejectPrincipal();
+                }
+
+                return Task.CompletedTask;
+            };
         });
         services.AddAntiforgery(options =>
         {
@@ -93,6 +106,7 @@ public static class SiteRegistration
     private static void AddJira(this IServiceCollection services, IConfiguration config)
     {
         services.AddOptions<JiraOptions>().Bind(config.GetRequiredSection("Jira"))
+            .PostConfigure(value => value.Site = value.Site.ToLowerInvariant())
             .Validate(value => value.IsValid(), "Проверьте параметры Jira Cloud.").ValidateOnStart();
 
         services.AddHttpClient("Jira", (provider, http) =>
@@ -140,6 +154,10 @@ public static class SiteRegistration
         services.AddDbContext<TimelineContext>(options => options.UseNpgsql(configured));
         services.AddEfCoreContext<TimelineContext, TimelineContext>();
         services.AddEfCoreBaseRepositories<TimelineContext>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<SiteBinding>();
+        services.AddScoped<ProfileWriter>();
+        services.AddScoped<CatalogReader>();
         services.AddScoped<IReportStore, ReportStore>();
         services.AddScoped<IUserStore, ReportStore>();
         services.AddScoped<IIconStore, IconStore>();

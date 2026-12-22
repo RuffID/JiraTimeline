@@ -27,6 +27,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("text");
 
+                    b.Property<bool?>("Active")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset?>("Checked")
                         .HasColumnType("timestamp with time zone");
 
@@ -38,6 +41,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
 
                     b.Property<string>("MediaType")
                         .HasColumnType("text");
+
+                    b.Property<bool>("Retry")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Site")
                         .IsRequired()
@@ -242,16 +248,58 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.ToTable("Projects", (string)null);
                 });
 
+            modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.PublicationRow", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("Previous")
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset?>("PreviousUpdated")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Site")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Warning")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Publication", null, t =>
+                        {
+                            t.HasCheckConstraint("OnePublication", "\"Id\" = 1");
+                        });
+                });
+
             modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.ScheduleRow", b =>
                 {
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("EnabledAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateOnly?>("LastRun")
                         .HasColumnType("date");
+
+                    b.Property<DateOnly?>("LastSuccess")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<TimeOnly>("Time")
                         .HasColumnType("time without time zone");

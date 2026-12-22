@@ -98,8 +98,13 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Проверяет и сохраняет ежедневное время загрузки.</summary>
-    public async Task<JsonResult> OnPostScheduleAsync([FromForm] bool enabled, [FromForm] string? time, CancellationToken ct)
+    public async Task<JsonResult> OnPostScheduleAsync([FromForm] bool? enabled, [FromForm] string? time, CancellationToken ct)
     {
+        if (!ModelState.IsValid)
+        {
+            enabled = null;
+        }
+
         return (await schedule.SaveAsync(User, enabled, time, ct)).ToJson();
     }
 
@@ -110,9 +115,23 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Читает согласованный отчёт.</summary>
-    public async Task<JsonResult> OnGetReportAsync(CancellationToken ct)
+    public async Task<JsonResult> OnGetReportAsync(DateTimeOffset start, DateTimeOffset end, bool done,
+        int offset, Guid version, CancellationToken ct)
     {
-        return (await dashboard.ReadAsync(User, ct)).ToJson();
+        if (!ModelState.IsValid)
+        {
+            return ServiceResult<Report>.Fail(ServiceError.InvalidRange).ToJson();
+        }
+
+        ReportWindow window = new(start.ToUniversalTime(), end.ToUniversalTime(), done, offset, version);
+        return (await dashboard.ReadAsync(User, ct, window)).ToJson();
+    }
+
+    /// <summary>Загружает страницу выбранного справочника с поиском.</summary>
+    public async Task<JsonResult> OnGetCatalogAsync(string kind, string? search, int offset,
+        Guid version, CancellationToken ct)
+    {
+        return (await dashboard.CatalogAsync(User, kind, search, offset, version, ct)).ToJson();
     }
 
     /// <summary>Ставит обновление в очередь.</summary>
@@ -122,8 +141,14 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Возвращает состояние фонового обновления.</summary>
-    public JsonResult OnGetStatus()
+    public async Task<JsonResult> OnGetStatusAsync(CancellationToken ct)
     {
-        return dashboard.Status(User).ToJson();
+        return (await dashboard.StatusAsync(User, ct)).ToJson();
+    }
+
+    /// <summary>Принимает подтверждение восстановления для конкретной версии отчёта.</summary>
+    public async Task<JsonResult> OnPostRestoreAsync([FromForm] Guid version, CancellationToken ct)
+    {
+        return (await dashboard.RestoreAsync(User, version, ct)).ToJson();
     }
 }

@@ -20,6 +20,12 @@ public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<Sy
             {
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
 
+                if (queue.Current().ScheduledFor is DateOnly day)
+                {
+                    IScheduleStore schedule = scope.ServiceProvider.GetRequiredService<IScheduleStore>();
+                    await schedule.MarkAsync(day, stoppingToken);
+                }
+
                 SyncService service = scope.ServiceProvider.GetRequiredService<SyncService>();
                 logger.LogInformation("Запущена загрузка Jira. Только справочник {ProjectsOnly}", projectsOnly);
                 await service.RunAsync(stoppingToken, projectsOnly);
@@ -44,12 +50,12 @@ public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<Sy
     }
 
     /// <summary>Не передаёт фрагменты ответа Jira в интерфейс.</summary>
-    private static string Describe(HttpStatusCode code)
+    public static string Describe(HttpStatusCode code)
     {
         return code switch
         {
-            HttpStatusCode.Unauthorized => "Jira не приняла email или обычный API-токен.",
-            HttpStatusCode.Forbidden => "Нет доступа к Jira. Проверьте права на задачи, списания и просмотр пользователей (Browse users and groups).",
+            HttpStatusCode.Unauthorized => "Jira отклонила авторизацию. Проверьте почту и токен. Сохранённые данные не изменены.",
+            HttpStatusCode.Forbidden => "Недостаточно прав Jira. Проверьте доступ к проектам, задачам, списаниям и Browse users and groups. Сохранённые данные не изменены.",
             HttpStatusCode.TooManyRequests => "Достигнут лимит запросов Jira. Повторите позже.",
             HttpStatusCode.BadRequest => "Jira отклонила запрос данных. Проверьте журнал сервера.",
             _ => $"Jira вернула HTTP {(int)code}. Отчёт не изменён."

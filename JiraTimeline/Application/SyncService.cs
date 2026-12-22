@@ -9,6 +9,17 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
     /// <summary>Публикует только целый отчёт. Команду принимает защищённая очередь.</summary>
     public async Task RunAsync(CancellationToken ct, bool projectsOnly = false)
     {
+        if (queue.Current().RestoreVersion is Guid expected)
+        {
+            if (!await store.RestoreAsync(source.Site, expected, ct))
+            {
+                throw new InvalidOperationException("Копия устарела или отсутствует.");
+            }
+
+            logger.LogInformation("Администратор восстановил предыдущий отчёт");
+            return;
+        }
+
         IReadOnlyList<JiraProject> projects = await source.ReadProjectsAsync(ct);
         queue.ProjectsLoaded(projects.Count);
         if (projectsOnly)
@@ -26,7 +37,10 @@ public class SyncService(IJiraSource source, IReportStore store, SyncQueue queue
             queue.Progress(issues.Count);
         }
 
-        Report report = new(source.Site, clock.GetUtcNow(), issues, projects);
+        Report report = new(source.Site, clock.GetUtcNow(), issues, projects)
+        {
+            ScheduledFor = queue.Current().ScheduledFor
+        };
         IReadOnlyCollection<JiraUser> users = CollectUsers(directory, issues);
         await store.ReplaceAsync(report, users, ct);
 

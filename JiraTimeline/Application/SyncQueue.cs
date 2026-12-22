@@ -10,7 +10,7 @@ public class SyncQueue
     private SyncState _state = new(false, 0, null, 0);
 
     /// <summary>Принимает запрос только после завершения предыдущей загрузки.</summary>
-    public ServiceResult<SyncState> Start(bool projectsOnly = false, bool scheduled = false)
+    public ServiceResult<SyncState> Start(bool projectsOnly = false, DateOnly? scheduledFor = null, Guid? restoreVersion = null)
     {
         lock (_gate)
         {
@@ -19,7 +19,11 @@ public class SyncQueue
                 return ServiceResult<SyncState>.Fail(ServiceError.Busy);
             }
 
-            _state = new SyncState(true, 0, null, _state.Revision, projectsOnly, scheduled);
+            _state = new SyncState(true, 0, null, _state.Revision, projectsOnly, scheduledFor.HasValue)
+            {
+                ScheduledFor = scheduledFor,
+                RestoreVersion = restoreVersion
+            };
             _signal.Release();
             return ServiceResult<SyncState>.Success(_state);
         }

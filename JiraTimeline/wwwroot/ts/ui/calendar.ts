@@ -1,5 +1,5 @@
 import { el } from "../shared/dom.js";
-import { dateInput, manualPeriod, monthPeriod, period, shiftRange, type Period, type Scale } from "../state/range.js";
+import { appliedPeriod, dateInput, monthPeriod, period, shiftRange, type Period, type Scale } from "../state/range.js";
 
 /** Для неполных месяцев селекторы показывают начало периода, стрелки у масштаба листают сам период. */
 export function bindCalendar(current: () => Period, apply: (range: Period) => void) {
@@ -37,10 +37,14 @@ export function bindCalendar(current: () => Period, apply: (range: Period) => vo
         apply(range);
     }
     from.onchange = until.onchange = () => {
-        const next = manualPeriod(from.value, until.value);
-        until.setCustomValidity(next ? "" : "Проверьте границы периода");
-        if (next) choose(next);
-        else until.reportValidity();
+        const result = appliedPeriod(from.value, until.value, current());
+        if (result.valid) choose(result.range);
+        else {
+            reflect(result.range);
+            until.setCustomValidity("Неверные границы. Восстановлен прежний период.");
+            until.reportValidity();
+            until.setCustomValidity("");
+        }
     };
     function chooseMonth(monthOffset = 0, yearOffset = 0) {
         choose(monthPeriod(Number(year.value) + yearOffset, Number(month.value) + monthOffset));

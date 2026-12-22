@@ -7,4 +7,8 @@ public class ScheduleRow
     public bool Enabled { get; set; }
     public TimeOnly Time { get; set; }
     public DateOnly? LastRun { get; set; }
+    public DateOnly? LastSuccess { get; set; }
+    public DateTimeOffset? EnabledAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
 }

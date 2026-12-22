@@ -5,7 +5,7 @@ import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { buckets, extent, facets, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
-import { caption, ticks, trendLabels, type Period, type Tick } from "../state/range.js";
+import { caption, ticks, trendHeight, trendLabels, type Period, type Tick } from "../state/range.js";
 
 let trendResize: ResizeObserver | undefined;
 
@@ -22,7 +22,7 @@ function renderTrend(parts: Tick[], values: number[]) {
         column.setAttribute("role", "img");
         column.setAttribute("aria-label", column.title);
         const bar = node("span", "trend-bar");
-        bar.style.height = Math.max(5, 100 * value / peak) + "%";
+        bar.style.height = trendHeight(value, peak) + "%";
         const label = node("span", "trend-date");
         labels.push(label);
         column.append(bar, label);
@@ -94,13 +94,13 @@ export function projectTable(groups: ProjectGroup[], order: ProjectOrder, descen
 }
 
 /** Палитра токенов statusCategory.colorName. Произвольные значения остаются нейтральными. */
-export function badge(issue: Issue) {
+export function badge(issue: Pick<Issue, "status" | "statusColor">) {
     const status = node("span", "status-tag", issue.status);
     statusTone(status, issue.statusColor);
     return status;
 }
 
-export function priorityBadge(issue: Issue) {
+export function priorityBadge(issue: Pick<Issue, "priority" | "priorityColor">) {
     const tag = node("span", "priority-tag", issue.priority);
     priorityTone(tag, issue.priorityColor);
     return tag;
@@ -135,7 +135,11 @@ export function options(data: Directory, projects: JiraProject[] | null, filters
         });
         select.disabled = key === "project" && projects === null;
         select.replaceChildren(new Option(select.disabled ? "Нет справочника" : "Все", ""), ...items);
-        const selected = filters.values[key];
+        let selected = filters.values[key];
+        if (key === "type" && selected && !items.some(option => option.value === selected)) {
+            const matching = items.filter(option => option.text === selected);
+            if (matching.length === 1) selected = filters.values.type = matching[0].value;
+        }
         if (selected && items.some(option => option.value === selected)) select.value = selected;
         else delete filters.values[key];
     }
@@ -217,7 +221,7 @@ export function details(row: Row, site: string) {
     sum.append(node("span", "", "В выборке · " + hours(row.spent)), node("span", "", "Всего · " + hours(total(item.entries))));
     el("details").replaceChildren(info, head, sum, list);
     const dialog = el<HTMLDialogElement>("drawer");
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
 }
 

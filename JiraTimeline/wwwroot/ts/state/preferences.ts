@@ -7,6 +7,7 @@ export interface Preferences {
     widths: LayoutWidths;
     filters: Filters;
     board: boolean;
+    hideInactive: boolean;
     fit: boolean;
     center: boolean;
     projects: boolean;
@@ -16,14 +17,14 @@ export interface Preferences {
 
 /** Период и открытая задача всегда принадлежат только текущей вкладке. */
 export function preferences(raw: string | null): Preferences {
-    const p: Preferences = { filters: defaults(), board: true, fit: false, center: false,
+    const p: Preferences = { filters: defaults(), board: true, fit: false, center: false, hideInactive: false,
         projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
     let data: Partial<Preferences>;
     try { data = JSON.parse(raw); } catch { return p; }
     if (!data || typeof data !== "object") return p;
     p.widths = readWidths(data.widths);
-    for (const key of ["board", "fit", "center", "projects", "projectDescending"] as const) {
+    for (const key of ["board", "fit", "center", "projects", "projectDescending", "hideInactive"] as const) {
         if (typeof data[key] === "boolean") p[key] = data[key];
     }
     if (data.projectOrder && ["spent", "key", "name", "issues", "authors"].includes(data.projectOrder)) {

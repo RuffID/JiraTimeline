@@ -64,6 +64,7 @@
 
 /* Панель переносится целыми группами. Поле поиска забирает свободную ширину. */
 .workspace { min-width: 0; }
+.loading-period .stats, .loading-period .viewport { visibility: hidden; }
 .toolbar { padding: 18px 20px 10px; }
 .mode { min-width: 191px; }
 .search { position: relative; margin-left: auto; flex: 1 1 180px; max-width: 370px; }

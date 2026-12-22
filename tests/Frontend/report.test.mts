@@ -58,7 +58,7 @@ test("счётчики соответствуют полным спискам и
     assert.deepEqual(lists.map(list => list.count), [2, 2, 2, 1, 1, 5, 4]);
     for (const list of lists) assert.equal(list.items().length, list.count);
     assert.equal(lookup.choices.assignee.length, 2);
-    assert.equal(lookup.choices.type.length, 1);
+    assert.equal(lookup.choices.type.length, 2);
     assert.equal(lookup.choices.status[0][2], "green");
     assert.equal(lookup.choices.priority[0][2], "#556677");
     assert.equal(lists[0].items().filter(item => matchesItem(item, "ops-21")).length, 1);

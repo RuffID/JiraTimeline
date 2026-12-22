@@ -22,41 +22,38 @@ public class ScheduleService(IScheduleStore store, SyncQueue queue, TimeProvider
     }
 
     /// <summary>Принимает только локальное время с точностью до минуты.</summary>
-    public async Task<ServiceResult<ScheduleSettings>> SaveAsync(ClaimsPrincipal user, bool enabled, string? time, CancellationToken ct)
+    public async Task<ServiceResult<ScheduleSettings>> SaveAsync(ClaimsPrincipal user, bool? enabled, string? time, CancellationToken ct)
     {
         if (!Dashboard.IsAdmin(user))
         {
             return ServiceResult<ScheduleSettings>.Fail(ServiceError.Unauthorized);
         }
 
-        if (!TimeOnly.TryParseExact(time, FORMAT, CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly value))
+        if (enabled is null || !TimeOnly.TryParseExact(time, FORMAT, CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly value))
         {
             return ServiceResult<ScheduleSettings>.Fail(ServiceError.InvalidSchedule);
         }
 
-        await store.SaveAsync(enabled, value, ct);
+        await store.SaveAsync(enabled.Value, value, ct);
         logger.LogInformation("Администратор изменил расписание Jira. Включено {Enabled}, время {Time}", enabled, time);
-        return Describe(enabled, value);
+        return Describe(enabled.Value, value);
     }
 
-    /// <summary>Ручной импорт и таймер используют одну очередь. После пропущенной минуты запусков нет.</summary>
+    /// <summary>Догоняет пропущенный запуск, если до следующего больше трёх часов.</summary>
     public async Task TickAsync(CancellationToken ct)
     {
         DailySchedule schedule = await store.ReadAsync(ct);
-        DateTimeOffset now = clock.GetLocalNow();
-        if (!schedule.IsDue(now))
+        DateOnly? target = schedule.Due(clock.GetUtcNow(), clock.LocalTimeZone);
+        if (target is null)
         {
             return;
         }
 
-        ServiceResult<SyncState> started = queue.Start(scheduled: true);
+        ServiceResult<SyncState> started = queue.Start(scheduledFor: target);
         if (started.Error is not null)
         {
-            logger.LogInformation("На время расписания уже идёт загрузка Jira");
-            return;
+            logger.LogDebug("На время расписания уже идёт загрузка Jira");
         }
-
-        await store.MarkAsync(DateOnly.FromDateTime(now.DateTime), ct);
     }
 
     /// <summary>Формат настроек не зависит от локали ОС.</summary>

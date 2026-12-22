@@ -33,6 +33,7 @@ public class ScheduleTests
         if (state.Running)
         {
             await queue.WaitAsync(ct);
+            await store.MarkAsync(state.ScheduledFor!.Value, ct);
             queue.Complete(null);
         }
         await service.TickAsync(ct);
@@ -81,10 +82,13 @@ public class ScheduleTests
         // Act
         var denied = await service.SaveAsync(new ClaimsPrincipal(), true, "10:00", ct);
         var invalid = await service.SaveAsync(admin, true, "24:00", ct);
+        var missing = await service.SaveAsync(admin, null, "10:00", ct);
 
         // Assert
         Assert.Equal(ServiceError.Unauthorized, denied.Error);
         Assert.Equal(ServiceError.InvalidSchedule, invalid.Error);
+        Assert.Equal(ServiceError.InvalidSchedule, missing.Error);
+        Assert.Equal(new TimeOnly(0, 3), store.Value.Time);
         Assert.False(store.Value.Enabled);
     }
 
@@ -108,14 +112,14 @@ public class ScheduleTests
         /// <inheritdoc />
         public Task SaveAsync(bool enabled, TimeOnly time, CancellationToken ct)
         {
-            Value = Value with { Enabled = enabled, Time = time };
+            Value = Value with { Enabled = enabled, Time = time, EnabledAt = new Clock().GetUtcNow() };
             return Task.CompletedTask;
         }
 
         /// <inheritdoc />
         public Task MarkAsync(DateOnly date, CancellationToken ct)
         {
-            Value = Value with { LastRun = date };
+            Value = Value with { LastRun = date, StartedAt = new Clock().GetUtcNow() };
             return Task.CompletedTask;
         }
     }

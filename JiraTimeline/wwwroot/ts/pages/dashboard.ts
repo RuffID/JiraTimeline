@@ -1,10 +1,13 @@
-import type { Report } from "../api/models.js";
+import type { CatalogPage, Report } from "../api/models.js";
+import { RequestError, sendJsonRequest } from "../shared/http.js";
+import { refreshedTask } from "../state/publication.js";
+import { refreshDiscussion } from "./discussion.js";
 import { el } from "../shared/dom.js";
 import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
 import { preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
-import { catalogs, directory } from "../state/catalog.js";
+import { catalogs, directory, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
 import { layoutKey } from "../state/columns.js";
@@ -34,14 +37,57 @@ function persist() {
     catch { el("zone").textContent = "Браузер запретил сохранение фильтров"; }
 }
 
+export function reportQuery() {
+    return { start: new Date(range.start).toISOString(), end: new Date(range.end).toISOString(),
+        done: String(filters.mode === "done") };
+}
+
 export function setReport(data: Report) {
+    const changed = report && report.version !== data.version;
+    const drawer = el<HTMLDialogElement>("drawer");
+    const openKey = changed && drawer.open ? el("discuss").dataset.issue : undefined;
+    const breakdown = el<HTMLDialogElement>("insights");
+    if (changed) el("change").hidden = true;
     report = data;
     const lookup = directory(data);
-    showCatalogs(catalogs(data, lookup));
-    options(lookup, data.projects, filters);
-    if (drill && !data.issues.some(task => task.project === drill)) drill = "";
+    showCatalogs(catalogs(data, lookup), data.version, lookup.users);
+    let choices = lookup;
+    if (prefs.hideInactive) {
+        const periodRows = selectRows(data.issues, range, { ...defaults(), mode: filters.mode });
+        choices = visiblePeople(lookup, periodRows);
+    }
+    options(choices, data.projects, filters);
+    if (drill && !data.projects?.some(project => project.key === drill)) drill = "";
     restoreControls();
     render();
+    if (changed && breakdown.open && breakdown.dataset.kind) showInsights(breakdown.dataset.kind);
+    if (openKey) {
+        const row = refreshedTask(rows, openKey);
+        if (row) details(row, data.site);
+        else drawer.close();
+        const removed = refreshDiscussion(!!row);
+        if (!row || removed) {
+            el("change").hidden = false;
+            el("change").textContent = row ? "Списания больше нет в отчёте." : "Задача больше не входит в текущую выборку.";
+        }
+    }
+}
+
+function showInsights(kind: string) {
+    const data = report;
+    if (!data) return;
+    const scope = (filters.mode === "work" ? "Списания" : "Решённые задачи") + " · " + caption(range);
+    insights(kind, rows, data.projects, scope, row => details(row, data.site), (field, value) => {
+        if (field === "project") {
+            drill = "";
+            prefs.projects = false;
+        }
+        filters.values[field] = value;
+        el("refine").hidden = false;
+        el("filters").setAttribute("aria-expanded", "true");
+        restoreControls();
+        render(true);
+    });
 }
 
 function render(resetPage = false) {
@@ -82,7 +128,7 @@ function render(resetPage = false) {
     el("count").textContent = count ? String(count) : "";
     const scope = filters.mode === "work" ? "Часы по дате списания" : "Все часы по задачам, решённым за период";
     const scopeLabel = el("scope");
-    scopeLabel.textContent = scope + (board ? "  ·  Шкала " + caption(axis) : "")
+    scopeLabel.textContent = scope + " · " + caption(range) + (board ? "  ·  Шкала " + caption(axis) : "")
         + (projects && board ? " · Чем темнее ячейка, тем больше списано" : "");
     if (drill) scopeLabel.prepend(projectLabel(drill), " · ");
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-group]")) {
@@ -102,7 +148,7 @@ function render(resetPage = false) {
     pane.setAttribute("aria-label", projects ? "Проекты" : "Задачи");
     if (!report.updated) pane.replaceChildren(empty("Задачи ещё не загружены",
         "При входе загружается только справочник проектов. Нажмите «Обновить», чтобы получить задачи и списания."));
-    else if (!report.issues.length) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
+    else if (!report.index?.tasks) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
     else if (!rows.length) pane.replaceChildren(empty("Нет совпадений", "Измените период, условия отбора или сбросьте фильтры."));
     else {
         const grid = board ? timeline(visible, axis, slice)
@@ -122,7 +168,7 @@ function restoreControls() {
     for (const key of ["min", "max"] as const) el<HTMLInputElement>(key).value = String(filters[key] ?? "");
 }
 
-function bindFilters() {
+function bindFilters(reload: () => void) {
     el("filters").onclick = () => {
         el("refine").hidden = !el("refine").hidden;
         el("filters").setAttribute("aria-expanded", String(!el("refine").hidden));
@@ -133,7 +179,8 @@ function bindFilters() {
     };
     el("mode").onchange = () => {
         filters.mode = el<HTMLSelectElement>("mode").value as Filters["mode"];
-        render(true);
+        page = 0;
+        reload();
     };
     for (const key of facets) {
         const input = el<HTMLSelectElement>(key);
@@ -196,16 +243,31 @@ function bindHints() {
     });
 }
 
-export function bindDashboard() {
+export function bindDashboard(reload: () => void, unauthorized: () => void) {
     try { prefs = preferences(localStorage.getItem(storageKey)); }
     catch { prefs = preferences(null); }
     filters = prefs.filters;
     taskOrders = Array.from(el<HTMLSelectElement>("order").options);
-    bindFilters();
-    bindCalendar(() => range, next => { range = next; render(true); });
+    const inactive = el<HTMLInputElement>("hide-inactive");
+    inactive.checked = prefs.hideInactive;
+    inactive.onchange = () => {
+        prefs.hideInactive = inactive.checked;
+        persist();
+        if (report) setReport(report);
+    };
+    bindFilters(reload);
+    bindCalendar(() => range, next => { range = next; page = 0; reload(); });
     bindHints();
     bindChoices();
-    bindCatalogs();
+    bindCatalogs(async (kind, search, offset, version) => {
+        try {
+            return await sendJsonRequest<CatalogPage>("Catalog", undefined, undefined,
+                { kind, search, offset: String(offset), version });
+        } catch (reason) {
+            if (reason instanceof RequestError && reason.status === 401) unauthorized();
+            throw reason;
+        }
+    });
     refreshChoices();
     bindDialogs(prefs.center, center => { prefs.center = center; persist(); });
     el("zone").textContent = "Местное время · " + Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -222,22 +284,7 @@ export function bindDashboard() {
     }
     el("return").onclick = () => { drill = ""; page = overviewPage; render(); };
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-stat]")) {
-        button.onclick = () => {
-            const data = report;
-            if (!data) return;
-            const scope = (filters.mode === "work" ? "Списания" : "Решённые задачи") + " · " + caption(range);
-            insights(button.dataset.stat!, rows, data.projects, scope, row => details(row, data.site), (field, value) => {
-                if (field === "project") {
-                    drill = "";
-                    prefs.projects = false;
-                }
-                filters.values[field] = value;
-                el("refine").hidden = false;
-                el("filters").setAttribute("aria-expanded", "true");
-                restoreControls();
-                render(true);
-            });
-        };
+        button.onclick = () => showInsights(button.dataset.stat!);
     }
     el("content").onclick = event => {
         if (!(event.target instanceof Element) || !report) return;

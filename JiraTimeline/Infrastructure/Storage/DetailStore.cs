@@ -75,16 +75,26 @@ public class DetailStore(
             avatar = new Avatar(row.Image, row.MediaType);
         }
 
-        return new AvatarSource(row.Url, avatar, row.Checked);
+        return new AvatarSource(row.Url, avatar, row.Checked, row.Retry);
     }
 
     /// <inheritdoc />
-    public async Task CacheAsync(string site, string id, string url, Avatar? image, DateTimeOffset now, CancellationToken ct)
+    public async Task CacheAsync(string site, string id, string url, AvatarDownload result, DateTimeOffset now, CancellationToken ct)
     {
-        byte[]? bytes = image?.Bytes;
-        string? type = image?.MediaType;
-        await avatars.Query().Where(row => row.Id == id && row.Site == site && row.Url == url)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Image, bytes)
-                .SetProperty(row => row.MediaType, type).SetProperty(row => row.Checked, now), ct);
+        IQueryable<AvatarRow> current = avatars.Query()
+            .Where(row => row.Id == id && row.Site == site && row.Url == url)
+            .Where(row => row.Checked == null || row.Checked < now);
+        if (result.Retry)
+        {
+            await current.ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => row.Checked, now).SetProperty(row => row.Retry, true), ct);
+            return;
+        }
+
+        byte[]? bytes = result.Image?.Bytes;
+        string? type = result.Image?.MediaType;
+        await current.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Image, bytes)
+            .SetProperty(row => row.MediaType, type).SetProperty(row => row.Checked, now)
+            .SetProperty(row => row.Retry, false), ct);
     }
 }
