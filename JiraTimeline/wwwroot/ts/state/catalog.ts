@@ -3,6 +3,10 @@ import { projectOptions, typeGroup, typeKey, type Facet, type Row } from "./repo
 export type Choice = [id: string, name: string, hint?: string | null];
 const collator = new Intl.Collator("ru", { numeric: true });
 
+function personChoice(user: Participant): Choice {
+    return user.hasAvatar === false ? [user.id, user.name, "initials"] : [user.id, user.name];
+}
+
 /** Справочники и фильтры строятся из одного снимка до применения периода и отбора. */
 export function directory(report: Report, mergeTypes = false) {
     const people = new Map<string, Participant>(report.index?.participants.map(person => [person.id, person]));
@@ -38,8 +42,8 @@ export function directory(report: Report, mergeTypes = false) {
     const byName = (map: Map<string, Labels>) => [...map.keys()].sort(collator.compare);
     const choices: Record<Facet, Choice[]> = {
         project: projectOptions(report.projects ?? []),
-        assignee: assignees.map(user => [user.id, user.name]),
-        author: authors.map(user => [user.id, user.name]),
+        assignee: assignees.map(personChoice),
+        author: authors.map(personChoice),
         type: typeOptions.type,
         priority: byName(priorities).map(name => [name, name, priorities.get(name)?.priorityColor]),
         status: byName(statuses).map(name => [name, name, statuses.get(name)?.statusColor])

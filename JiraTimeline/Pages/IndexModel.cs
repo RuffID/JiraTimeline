@@ -14,6 +14,10 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     ScheduleService schedule, DetailsService details, DiscussionService discussion, ImageService images,
     ReportExport export) : PageModel
 {
+    // Прозрачный GIF 1×1 позволяет показать инициалы при недоступности аватара.
+    private static readonly byte[] EMPTY_AVATAR = Convert.FromBase64String(
+        "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==");
+
     /// <summary>Отдаёт книгу текущей выборки или стандартный JSON с причиной отказа.</summary>
     public async Task<IActionResult> OnPostExportAsync([FromBody] ExportQuery? query, CancellationToken ct)
     {
@@ -104,16 +108,21 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         return File(image.Bytes, image.MediaType);
     }
 
-    /// <summary>Отдаёт растровый аватар из закрытого кэша.</summary>
+    /// <summary>Отдаёт администратору растровый аватар или прозрачную заглушку без записи её в кэш Jira.</summary>
     public async Task<IActionResult> OnGetAvatarAsync(string id, CancellationToken ct)
     {
-        Avatar? avatar = await details.AvatarAsync(User, id, ct);
-        if (avatar is null)
+        if (!Dashboard.IsAdmin(User))
         {
             return NotFound();
         }
 
+        Avatar? avatar = await details.AvatarAsync(User, id, ct);
         Response.Headers.XContentTypeOptions = "nosniff";
+        if (avatar is null)
+        {
+            return File(EMPTY_AVATAR, "image/gif");
+        }
+
         return File(avatar.Bytes, avatar.MediaType);
     }
 

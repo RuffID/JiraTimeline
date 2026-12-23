@@ -228,6 +228,61 @@ public class PageHandlerTests
         Assert.Equal("/rest/api/3/issue/ABC-1/worklog/1", Assert.Single(setup.Transport.Paths));
     }
 
+    /// <summary>Отсутствие профиля не вызывает обращений за картинкой и не раскрывает данные гостю.</summary>
+    [Fact]
+    public async Task MissingAvatarReturnsPlaceholderOnlyForAdmin()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        IActionResult missing = await page.OnGetAvatarAsync("unknown", _ct);
+        IActionResult denied = await setup.Page<IndexModel>(null).OnGetAvatarAsync("unknown", _ct);
+
+        // Assert
+        FileContentResult image = Assert.IsType<FileContentResult>(missing);
+        Assert.Equal("image/gif", image.ContentType);
+        Assert.Equal("GIF89a"u8.ToArray(), image.FileContents[..6]);
+        Assert.Equal(new byte[] { 1, 0, 1, 0 }, image.FileContents[6..10]);
+        Assert.Equal("nosniff", page.Response.Headers.XContentTypeOptions.ToString());
+        Assert.IsType<NotFoundResult>(denied);
+        Assert.Empty(setup.Transport.Paths);
+    }
+
+    /// <summary>Заглушку не сохраняют вместо аватара. После истечения паузы доступна новая попытка.</summary>
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.NotFound, 1440)]
+    [InlineData(System.Net.HttpStatusCode.ServiceUnavailable, 10)]
+    public async Task UnavailableAvatarRespectsRetryWindow(System.Net.HttpStatusCode status, int minutes)
+    {
+        // Arrange
+        const string SITE = "https://example.atlassian.net";
+        await using PageServices setup = new(transport: new ImageClient { Status = status });
+        IndexModel page = setup.Page<IndexModel>();
+        await setup.Details.SaveAuthorsAsync(SITE, [new JiraUser("u", "Alex", "/avatar")], _ct);
+
+        // Act
+        IActionResult first = await page.OnGetAvatarAsync("u", _ct);
+        setup.Clock.Now = setup.Clock.Now.AddMinutes(minutes).AddSeconds(-1);
+        IActionResult second = await page.OnGetAvatarAsync("u", _ct);
+
+        // Assert
+        Assert.Equal("image/gif", Assert.IsType<FileContentResult>(first).ContentType);
+        Assert.Equal("image/gif", Assert.IsType<FileContentResult>(second).ContentType);
+        Assert.Single(setup.Transport.Paths);
+        AvatarSource? source = await setup.Details.FindAsync(SITE, "u", _ct);
+        Assert.NotNull(source);
+        Assert.Null(source.Image);
+
+        // Act
+        setup.Clock.Now = setup.Clock.Now.AddSeconds(1);
+        await page.OnGetAvatarAsync("u", _ct);
+
+        // Assert
+        Assert.Equal(2, setup.Transport.Paths.Count);
+    }
+
     /// <summary>Проверяет выдачу двоичных данных без интерпретации содержимого как HTML.</summary>
     [Fact]
     public async Task ReturnsProtectedImages()

@@ -50,7 +50,9 @@ export interface Issue {
 }
 
 export interface JiraProject { id: string; key: string; name: string }
-export interface Participant { id: string; name: string; assigned: number; logs: number; active?: boolean | null }
+export interface Participant {
+    id: string; name: string; assigned: number; logs: number; active?: boolean | null; hasAvatar?: boolean;
+}
 export type Labels = Pick<Issue, "type" | "typeId" | "priority" | "priorityColor" | "status" | "statusColor">;
 export interface ReportIndex {
     tasks: number; entries: number; users: number; participants: Participant[]; labels: Labels[]; unassigned: boolean;

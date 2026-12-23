@@ -36,11 +36,12 @@ public class CatalogReader(
         }
 
         string[] ids = people.Keys.ToArray();
-        var status = await users.Where(row => ids.Contains(row.Id))
-            .Select(row => new { row.Id, row.Active }).ToListAsync(ct);
-        foreach (var item in status)
+        var participants = await users.Where(row => ids.Contains(row.Id))
+            .Select(row => new { row.Id, row.Active, HasAvatar = !string.IsNullOrWhiteSpace(row.Url) })
+            .ToListAsync(ct);
+        foreach (var item in participants)
         {
-            people[item.Id] = people[item.Id] with { Active = item.Active };
+            people[item.Id] = people[item.Id] with { Active = item.Active, HasAvatar = item.HasAvatar };
         }
 
         List<IssueLabels> labels = await tasks.Select(task => new IssueLabels(task.Type, task.TypeId,

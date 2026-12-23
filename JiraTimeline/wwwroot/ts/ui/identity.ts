@@ -1,13 +1,19 @@
 import { node } from "../shared/dom.js";
 
-export function avatar(id: string, name: string, hideMissing = false) {
+export function avatar(id: string | null, name: string, hideMissing = false) {
     const face = node("span", "face", name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase());
     face.setAttribute("aria-hidden", "true");
+    if (!id) return face;
     const image = node("img");
     image.alt = "";
     image.loading = "lazy";
-    image.onload = () => image.classList.add("loaded");
-    image.onerror = () => (hideMissing ? face : image).remove();
+    const showFallback = () => (hideMissing ? face : image).remove();
+    image.onload = () => {
+        // Прозрачная заглушка сервера оставляет инициалы видимыми.
+        if (image.naturalWidth === 1 && image.naturalHeight === 1) showFallback();
+        else image.classList.add("loaded");
+    };
+    image.onerror = showFallback;
     image.src = "?" + new URLSearchParams({ handler: "Avatar", id });
     face.append(image);
     return face;

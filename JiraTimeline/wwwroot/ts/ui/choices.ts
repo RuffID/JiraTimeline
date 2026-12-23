@@ -32,7 +32,7 @@ function decorate(button: HTMLButtonElement, field: string, option: HTMLOptionEl
         button.classList.toggle("priority-choice", !!hint);
     }
     if ((field === "assignee" || field === "author") && option.value && option.value !== "-") {
-        button.prepend(avatar(option.value, option.text));
+        button.prepend(avatar(hint === "initials" ? null : option.value, option.text));
     }
 }
 
