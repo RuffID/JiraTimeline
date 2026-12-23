@@ -5,7 +5,7 @@ import { timeline } from "../../artifacts/frontend/ui/timeline.js";
 import { statusIntervals, issueEnd } from "../../artifacts/frontend/state/statusHistory.js";
 import { details } from "../../artifacts/frontend/ui/views.js";
 import { defaults, extent, selectRows } from "../../artifacts/frontend/state/report.js";
-import { catalogs, directory, statusSelection } from "../../artifacts/frontend/state/catalog.js";
+import { catalogs, directory, labelSelection } from "../../artifacts/frontend/state/catalog.js";
 import { preferences, storageKey } from "../../artifacts/frontend/state/preferences.js";
 import { workbookRequest } from "../../artifacts/frontend/state/export.js";
 
@@ -138,10 +138,10 @@ test("справочник статусов сохраняет ID и стары�
     assert.deepEqual(separate.choices.status.find(([key]) => key === "id:8"), ["id:8", "Active · 8", "yellow"]);
     assert.equal(grouped.choices.status.length, 1);
     assert.equal(catalogs(report, grouped).find(item => item.title === "Статусы").items().length, 3);
-    const group = statusSelection(grouped, "id:8");
+    const group = labelSelection(grouped, "status", "id:8");
     assert.equal(group, "group:Active");
-    assert.equal(statusSelection(separate, group, "id:8"), "id:8");
-    assert.equal(statusSelection(separate, group, "id:99"), undefined);
+    assert.equal(labelSelection(separate, "status", group, "id:8"), "id:8");
+    assert.deepEqual(labelSelection(separate, "status", group, "id:99"), ["id:7", "id:8", "name:Active"]);
     const keys = status => selectRows(report.issues, range, { ...defaults(), mode: "created", values: { status } })
         .map(row => row.issue.key);
     assert.deepEqual(keys(group), ["P-1", "P-2", "P-3"]);
@@ -172,7 +172,7 @@ test("переключатель статуса восстанавливает I
     assert.equal(merge.textContent, "Разделить по ID");
     const state = preferences(saved.get(storageKey));
     assert.equal(state.mergeStatuses, true);
-    assert.equal(state.mergeTypes, false);
+    assert.equal(state.mergeTypes, true);
     merge.click();
     assert.equal(select.value, "id:8");
     assert.equal(field("issues").textContent, "1");

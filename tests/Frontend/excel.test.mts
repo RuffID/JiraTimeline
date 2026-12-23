@@ -45,6 +45,34 @@ test("Excel использует весь отбор проекта до паг�
     }
 });
 
+test("Excel передаёт все выбранные ID авторов и подписи даже для вариантов без строк", () => {
+    const data = [issue("P-1"), issue("Q-1")];
+    data[0].entries.push({ id: "3", started, authorId: "skip", author: "Прочий", seconds: 1 });
+    const filters = { ...defaults(), order: "key", descending: false, values: {
+        project: ["P", "Q"], author: ["secret-id", "other", "absent"], type: ["group:Ошибка", "id:2"],
+        priority: ["Средний", "Низкий"], assignee: ["-", "assigned"], status: ["id:17", "id:18"]
+    } };
+    const choices = {
+        author: [["secret-id", "Аня"], ["skip", "Прочий"], ["other", "Иван"], ["absent", "Катя"]],
+        type: [["group:Ошибка", "Ошибка"], ["id:2", "Задача"]],
+        status: [["id:17", "Готово"], ["id:18", "Начато"]],
+        assignee: [["-", "Без исполнителя"], ["assigned", "Борис"]]
+    };
+    const rows = selectRows(data, range, filters);
+    const { payload } = workbookRequest({ version: "v3", range, filters, rows, choices });
+    assert.deepEqual(JSON.parse(JSON.stringify(payload)), {
+        version: "v3", start: started, end: new Date(range.end).toISOString(), done: false, created: false,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, keys: ["P-1", "Q-1"], author: null,
+        authors: ["secret-id", "other", "absent"], entries: 4, seconds: 21600, projectKeys: null,
+        filters: "Проект P, Q   ·   Автор Аня, Иван, Катя   ·   Исполнитель Без исполнителя, Борис" +
+            "   ·   Тип Ошибка, Задача   ·   Статус Готово, Начато   ·   Приоритет Средний, Низкий"
+    });
+    const long = workbookRequest({ version: "v3", range, rows, filters: { ...filters, text: "а".repeat(33000) }, choices });
+    assert.equal(long.payload.filters.length, 32767);
+    assert.ok(long.payload.filters.endsWith("…"));
+    assert.equal(long.payload.seconds, 21600);
+});
+
 test("Excel учитывает сортировку проектов и решённые задачи без времени", () => {
     const done = { ...defaults(), mode: "done" };
     const tasks = selectRows([issue("P-1"), { ...issue("Q-1"), entries: [] }], range, done);

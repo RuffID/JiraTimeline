@@ -7,6 +7,7 @@ export interface ExportQuery {
     timeZone: string;
     keys: string[];
     author: string | null;
+    authors: string[] | null;
     filters: string | null;
     entries: number;
     seconds: number;

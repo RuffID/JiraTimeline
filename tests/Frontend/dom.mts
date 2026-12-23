@@ -159,7 +159,7 @@ export function installDom(t: TestContext) {
     return { field, document, window, redirects, timers, saved };
 }
 
-export function installTypeFilter(t: TestContext, id: "type" | "insight-type" | "status") {
+export function installTypeFilter(t: TestContext, id: "type" | "insight-type" | "status" | "author" | "project" | "assignee" | "priority") {
     const { document, field, saved } = installDom(t);
     replaceGlobal(t, "innerHeight", 600);
     replaceGlobal(t, "innerWidth", 900);
@@ -167,21 +167,31 @@ export function installTypeFilter(t: TestContext, id: "type" | "insight-type" | 
     const select = field(id);
     select.id = id;
     select.name = id === "status" ? "Статус" : "Тип";
-    Object.defineProperty(select, "selectedOptions", { get: () => select.options.filter(item => item.value === select.value) });
+    Object.defineProperties(select, {
+        selectedOptions: { get: () => select.options.filter(item => item.selected) },
+        value: {
+            get: () => select.selectedOptions[0]?.value ?? "",
+            set: value => { for (const option of select.options) option.selected = option.value === value; }
+        }
+    });
     let trigger, popup;
-    select.after = (...nodes) => { [trigger, popup] = nodes; };
+    select.after = (...nodes) => {
+        [trigger, popup] = nodes;
+        popup.matches = () => popup.open;
+        popup.hidePopover = () => { popup.open = false; };
+    };
     select.addEventListener("change", () => select.onchange());
     const find = document.querySelectorAll.bind(document);
     const target = id === "insight-type" ? "[data-insight-type]" : "[data-app] select";
     t.mock.method(document, "querySelectorAll", selector => selector.includes(target) ? [select] : find(selector));
     function showTypes() {
-        const [, search, merge, list] = popup.children;
-        popup.matches = () => popup.open;
-        popup.hidePopover = () => { popup.open = false; };
+        const [, search, merge] = popup.children;
+        const list = popup.children.at(-1);
+        const found = popup.children.find(item => item.classList.has("choice-found"));
         list.querySelector = () => null;
         popup.open = true;
         popup.dispatchEvent(new Event("toggle"));
-        return { trigger, popup, search, merge, list };
+        return { trigger, popup, search, merge, list, found };
     }
     return { field, saved, select, showTypes };
 }

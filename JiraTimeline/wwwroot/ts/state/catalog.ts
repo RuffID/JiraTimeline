@@ -1,5 +1,5 @@
 import type { Entry, Issue, Labels, Participant, Report } from "../api/models.js";
-import { projectOptions, typeGroup, labelKey, type Facet, type Row } from "./report.js";
+import { filterValue, projectOptions, selectedValues, typeGroup, labelKey, type Facet, type FilterValue, type Row } from "./report.js";
 export type Choice = [id: string, name: string, hint?: string | null];
 const collator = new Intl.Collator("ru", { numeric: true });
 
@@ -85,24 +85,39 @@ function labelDirectory(labels: Labels[], field: "type" | "status", merge: boole
     return { items, options };
 }
 
-/** При разделении возвращаем прежний ID, если он ещё входит в выбранную группу. */
-function selection(items: Map<string, Labels>, choices: Choice[], field: "type" | "status",
-    selected?: string, previous?: string): string | undefined {
-    if (!selected || choices.some(([key]) => key === selected)) return selected;
-    const item = items.get(selected);
-    if (item) return typeGroup(item[field]);
+/** В расшифровке задач остаётся одиночный выбор. */
+export function typeSelection(data: ReturnType<typeof typeDirectory>, selected?: string, previous?: string) {
+    if (!selected || data.choices.type.some(([key]) => key === selected)) return selected;
+    const item = data.types.get(selected);
+    if (item) return typeGroup(item.type);
     if (!selected.startsWith("group:")) return selected;
-    const matches = [...items].filter(([, label]) => typeGroup(label[field]) === selected);
+    const matches = [...data.types].filter(([, label]) => typeGroup(label.type) === selected);
     if (matches.length === 1) return matches[0][0];
     return matches.find(([key]) => key === previous)?.[0];
 }
 
-export function typeSelection(data: ReturnType<typeof typeDirectory>, selected?: string, previous?: string) {
-    return selection(data.types, data.choices.type, "type", selected, previous);
-}
-
-export function statusSelection(data: Directory, selected?: string, previous?: string) {
-    return selection(data.statuses, data.choices.status, "status", selected, previous);
+/** При разделении новой группы выбираем все её ID, для ранее объединённых восстанавливаем прежнее подмножество. */
+export function labelSelection(data: Directory, field: "type" | "status", selected?: FilterValue, previous?: FilterValue) {
+    if (!selected) return;
+    const items = field === "type" ? data.types : data.statuses;
+    const available = new Set(data.choices[field].map(([key]) => key));
+    const old = new Set(selectedValues(previous));
+    const groups = new Map<string, string[]>();
+    for (const [id, label] of items) {
+        const group = typeGroup(label[field]);
+        const ids = groups.get(group) ?? [];
+        ids.push(id);
+        groups.set(group, ids);
+    }
+    return filterValue(selectedValues(selected).flatMap(key => {
+        if (available.has(key)) return [key];
+        const item = items.get(key);
+        if (item) return [typeGroup(item[field])];
+        const ids = groups.get(key);
+        if (!ids) return [key];
+        const restored = ids.filter(id => old.has(id));
+        return restored.length ? restored : ids;
+    }));
 }
 
 /** Исключаем только подтверждённо неактивных. Участие сверяем до прочих фильтров. */

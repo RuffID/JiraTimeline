@@ -1,5 +1,5 @@
 import { readWidths, type LayoutWidths } from "./columns.js";
-import { defaults, facets, orders, type Filters } from "./report.js";
+import { defaults, facets, filterValue, orders, type Filters } from "./report.js";
 import type { ProjectOrder } from "./groups.js";
 
 export const storageKey = "jira-timeline.preferences.v1";
@@ -47,7 +47,7 @@ export function loadPreferences(): Preferences {
 export function preferences(raw: string | null): Preferences {
     const p: Preferences = { filters: defaults(), view: "board", chart: "bars", theme: "classic", motion: "full",
         fit: false, center: false, hideInactive: false,
-        mergeTypes: false, mergeStatuses: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
+        mergeTypes: true, mergeStatuses: true, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
     let data: Partial<Preferences> & { board?: boolean };
     try { data = JSON.parse(raw); } catch { return p; }
@@ -73,10 +73,18 @@ export function preferences(raw: string | null): Preferences {
     if (typeof f.text === "string") p.filters.text = f.text;
     for (const key of facets) {
         const value = f.values?.[key];
+        if (Array.isArray(value)) {
+            const selected = filterValue(value.filter(item => typeof item === "string"));
+            if (selected) p.filters.values[key] = selected;
+            continue;
+        }
         if (typeof value !== "string" || !value) continue;
+        // До появления переключателя выбранный тип ограничивал выборку одним вариантом.
+        if (key === "type" && data.mergeTypes === undefined && (value.startsWith("id:") || value.startsWith("name:"))) {
+            p.mergeTypes = false;
+        }
         // Прежняя версия сохраняла название и выбирала все статусы с таким именем.
         if (key === "status" && data.mergeStatuses === undefined) {
-            p.mergeStatuses = true;
             p.filters.values.status = "group:" + value;
         } else p.filters.values[key] = value;
     }

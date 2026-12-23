@@ -21,6 +21,18 @@ public class ExportSelection(IReportStore store, IJiraSource source)
             return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
         }
 
+        HashSet<string> authors = new(query.Authors ?? [], StringComparer.Ordinal);
+        if (query.Authors is not null && (query.Author is not null || authors.Count == 0 ||
+            authors.Count != query.Authors.Length || authors.Any(string.IsNullOrWhiteSpace)))
+        {
+            return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+        }
+
+        if (!string.IsNullOrEmpty(query.Author))
+        {
+            authors.Add(query.Author);
+        }
+
         HashSet<string> missing = new(query.Keys, StringComparer.Ordinal);
         if (missing.Count != query.Keys.Length)
         {
@@ -63,9 +75,9 @@ public class ExportSelection(IReportStore store, IJiraSource source)
                 }
 
                 List<TimeEntry> logs = issue.Entries.Where(entry =>
-                    (string.IsNullOrEmpty(query.Author) || entry.AuthorId == query.Author) &&
+                    (authors.Count == 0 || authors.Contains(entry.AuthorId)) &&
                     (byIssue || entry.Started >= window.Start && entry.Started < window.End)).ToList();
-                if (logs.Count == 0 && (!byIssue || !string.IsNullOrEmpty(query.Author)))
+                if (logs.Count == 0 && (!byIssue || authors.Count != 0))
                 {
                     return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
                 }

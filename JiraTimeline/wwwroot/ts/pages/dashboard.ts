@@ -5,10 +5,10 @@ import { refreshDiscussion } from "./discussion.js";
 import { bindDescription, clearDescription, showDetails } from "./description.js";
 import { el } from "../shared/dom.js";
 import { caption, period } from "../state/range.js";
-import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
+import { defaults, extent, facets, filterValue, selectRows, type Filters, type FilterValue, type Order, type Row } from "../state/report.js";
 import { isChart, isView, loadPreferences, preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
-import { catalogs, directory, statusSelection, typeSelection, visiblePeople } from "../state/catalog.js";
+import { catalogs, directory, labelSelection, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
 import { reportChart } from "../ui/charts.js";
@@ -16,7 +16,7 @@ import { captureReport } from "../ui/reportMotion.js";
 import { layoutKey } from "../state/columns.js";
 import { resizeColumns } from "../ui/columns.js";
 import { empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
-import { bindChoices, bindTypeMode, refreshChoices } from "../ui/choices.js";
+import { bindChoices, bindTypeMode, refreshChoices, setChoiceValues } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
 import { bindThemes } from "../ui/themes.js";
 import { bindMotion, press } from "../ui/segments.js";
@@ -28,6 +28,7 @@ import { setExportRows } from "./export.js";
 
 const pageSize = 50;
 let report: Report | undefined;
+let filterChoices: ReturnType<typeof directory>["choices"];
 let range = period("month", Date.now());
 let prefs = preferences(null);
 let filters = prefs.filters;
@@ -37,8 +38,8 @@ let drill = "";
 let overviewPage = 0;
 let taskOrders: HTMLOptionElement[];
 let showingProjects = false;
-let separateType: string | undefined;
-let separateStatus: string | undefined;
+let separateType: FilterValue | undefined;
+let separateStatus: FilterValue | undefined;
 
 function persist() {
     try { localStorage.setItem(storageKey, JSON.stringify(prefs)); }
@@ -59,8 +60,8 @@ export function setReport(data: Report) {
     if (changed) el("change").hidden = true;
     report = data;
     const lookup = directory(data, prefs.mergeTypes, prefs.mergeStatuses);
-    filters.values.type = typeSelection(lookup, filters.values.type, separateType);
-    filters.values.status = statusSelection(lookup, filters.values.status, separateStatus);
+    filters.values.type = labelSelection(lookup, "type", filters.values.type, separateType);
+    filters.values.status = labelSelection(lookup, "status", filters.values.status, separateStatus);
     showCatalogs(catalogs(data, lookup), data.version, lookup.users);
     let choices = lookup;
     if (prefs.hideInactive) {
@@ -68,6 +69,7 @@ export function setReport(data: Report) {
         choices = visiblePeople(lookup, periodRows);
     }
     options(choices, data.projects, filters);
+    filterChoices = choices.choices;
     if (drill && !data.projects?.some(project => project.key === drill)) drill = "";
     restoreControls();
     render();
@@ -123,7 +125,7 @@ function render(resetPage = false) {
     const active = drill ? { ...filters, values: { ...filters.values, project: drill } } : filters;
     rows = selectRows(report.issues, range, active);
     const groups = projects ? groupProjects(rows, report.projects, prefs.projectOrder, prefs.projectDescending) : undefined;
-    setExportRows(report.version, range, active, rows, groups);
+    setExportRows(report.version, range, active, rows, groups, filterChoices);
     const length = groups?.length ?? rows.length;
     page = Math.min(page, Math.max(0, Math.ceil(length / pageSize) - 1));
     const offset = page * pageSize;
@@ -212,7 +214,7 @@ function render(resetPage = false) {
 function restoreControls() {
     el<HTMLInputElement>("find").value = filters.text;
     el<HTMLSelectElement>("mode").value = filters.mode;
-    for (const key of facets) el<HTMLSelectElement>(key).value = filters.values[key] ?? "";
+    for (const key of facets) setChoiceValues(el<HTMLSelectElement>(key), filters.values[key]);
     for (const key of ["min", "max"] as const) el<HTMLInputElement>(key).value = String(filters[key] ?? "");
 }
 
@@ -232,8 +234,15 @@ function bindFilters(reload: () => void) {
     };
     for (const key of facets) {
         const input = el<HTMLSelectElement>(key);
+        input.multiple = true;
         input.onchange = () => {
-            filters.values[key] = input.value;
+            const selected = Array.from(input.selectedOptions, option => option.value);
+            // В нативном списке можно одновременно отметить «Все» и отдельное значение.
+            const all = selected.includes("");
+            const value = all && filters.values[key] ? undefined : filterValue(selected);
+            if (value) filters.values[key] = value;
+            else delete filters.values[key];
+            if (all || !selected.length) setChoiceValues(input, value);
             if (key === "project") drill = "";
             render(true);
         };
@@ -247,6 +256,7 @@ function bindFilters(reload: () => void) {
     }
     el("reset").onclick = () => {
         drill = "";
+        separateType = separateStatus = undefined;
         prefs.projectOrder = "spent";
         prefs.projectDescending = true;
         filters = prefs.filters = { ...defaults(), mode: filters.mode };

@@ -119,6 +119,39 @@ public class ExportTests
         Assert.Equal(4, first.Entries.Count);
     }
 
+    /// <summary>Несколько авторов выбираются по ID, без чужих списаний и выхода за границы периода.</summary>
+    [Fact]
+    public async Task ExportsOnlyEntriesOfSelectedAuthors()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        Issue issue = TaskRow("P-1", new TimeEntry("1", START, 60, "a", "Ирина"),
+            new TimeEntry("2", START, 90, "b", "Ирина"), new TimeEntry("3", START, 30, "c", "Алексей"),
+            new TimeEntry("4", START.AddDays(1), 60, "a", "Ирина"));
+        setup.Reports.Saved = Page(issue);
+        ExportQuery query = Query() with
+        {
+            Author = null, Authors = ["a", "c"], Entries = 2, Seconds = 90, Filters = "Автор Ирина, Алексей"
+        };
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        IActionResult result = await page.OnPostExportAsync(query, _ct);
+        IActionResult mismatch = await page.OnPostExportAsync(query with { Seconds = 180 }, _ct);
+        IActionResult noLogs = await page.OnPostExportAsync(query with { Done = true, Authors = ["d", "e"] }, _ct);
+
+        // Assert
+        using XLWorkbook book = new(new MemoryStream(Assert.IsType<FileContentResult>(result).FileContents));
+        Assert.Equal(TimeSpan.FromSeconds(90), book.Worksheet("Обзор").Cell("A5").GetTimeSpan());
+        Assert.Equal(2, book.Worksheet("Обзор").Cell("D5").GetDouble());
+        IXLWorksheet logs = book.Worksheet("Списания");
+        Assert.Equal(6, logs.LastRowUsed()!.RowNumber());
+        Assert.Equal(["1", "3"], logs.Range("I5:I6").Cells().Select(cell => cell.GetString()).Order());
+        Error(mismatch, 409);
+        Error(noLogs, 400);
+        Assert.Equal(4, issue.Entries.Count);
+    }
+
     /// <summary>Сохраняет ранние часы в режиме решения и не объединяет авторов с одинаковыми именами.</summary>
     [Fact]
     public async Task IncludesHistoricalEntriesAndCountsDistinctParticipants()
@@ -203,6 +236,10 @@ public class ExportTests
         IActionResult conflict = await page.OnPostExportAsync(query with { Created = true, Done = true }, _ct);
         IActionResult badZone = await page.OnPostExportAsync(query with { TimeZone = "wrong/zone" }, _ct);
         IActionResult duplicate = await page.OnPostExportAsync(query with { Keys = ["P-1", "P-1"] }, _ct);
+        IActionResult both = await page.OnPostExportAsync(query with { Authors = ["b", "c"] }, _ct);
+        IActionResult repeated = await page.OnPostExportAsync(query with { Author = null, Authors = ["a", "a"] }, _ct);
+        IActionResult blank = await page.OnPostExportAsync(query with { Author = null, Authors = ["b", " "] }, _ct);
+        IActionResult none = await page.OnPostExportAsync(query with { Author = null, Authors = [] }, _ct);
         IActionResult oversized = await page.OnPostExportAsync(query with { Entries = 1048576 }, _ct);
         page.ModelState.AddModelError("query", "test");
         IActionResult invalid = await page.OnPostExportAsync(query, _ct);
@@ -214,6 +251,10 @@ public class ExportTests
         Error(conflict, 400);
         Error(badZone, 400);
         Error(duplicate, 400);
+        Error(both, 400);
+        Error(repeated, 400);
+        Error(blank, 400);
+        Error(none, 400);
         Error(oversized, 400);
         Error(invalid, 400);
         Assert.Empty(setup.Reports.Reads);

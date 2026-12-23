@@ -37,9 +37,25 @@ test("объединение одноимённых типов учитывае�
     assert.equal(typeSelection(grouped, "id:20"), "id:20");
     assert.equal(typeSelection(directory({ issues: [issue] }, true), group), "id:10");
     assert.equal(typeSelection(directory({ issues: [] }, true), group), undefined);
-    assert.equal(preferences(null).mergeTypes, false);
-    assert.equal(preferences('{"mergeTypes":"false"}').mergeTypes, false);
-    assert.equal(preferences('{"mergeTypes":true}').mergeTypes, true);
+});
+
+test("при первом входе типы и статусы объединены по названию, сохранённый выбор независим", () => {
+    const report = { issues: issues.map((item, i) => ({ ...item, statusId: String(i + 1) })) };
+    for (const raw of [null, "{}", "{", '{"mergeTypes":"false","mergeStatuses":0}']) {
+        const prefs = preferences(raw);
+        const { choices } = directory(report, prefs.mergeTypes, prefs.mergeStatuses);
+        assert.deepEqual(choices.type.map(([id]) => id), ["group:Task"]);
+        assert.deepEqual(choices.status.map(([id]) => id), ["group:Done"]);
+    }
+    const separateTypes = preferences('{"mergeTypes":false}');
+    assert.equal(separateTypes.mergeTypes, false);
+    assert.equal(separateTypes.mergeStatuses, true);
+    const separateStatuses = preferences('{"mergeStatuses":false}');
+    assert.equal(separateStatuses.mergeTypes, true);
+    assert.equal(separateStatuses.mergeStatuses, false);
+    const previous = preferences('{"filters":{"values":{"type":"id:11"}}}');
+    assert.equal(previous.mergeTypes, false);
+    assert.equal(previous.filters.values.type, "id:11");
 });
 
 test("нулевые списания не рисуются, малые положительные значения различимы", () => {

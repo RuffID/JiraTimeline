@@ -209,8 +209,9 @@ test("кнопка под поиском типа объединяет все с
     assert.equal(field("issues").textContent, "1");
     assert.equal(list.children.length, 5);
     merge.click();
+    list.children[1].click();
     list.children[2].click();
-    assert.equal(popup.open, false);
+    assert.equal(popup.open, true);
     assert.equal(trigger.title, "Ошибка");
     assert.equal(field("issues").textContent, "2");
     const restored = preferences(saved.get(storageKey));

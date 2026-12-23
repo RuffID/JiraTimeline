@@ -69,10 +69,29 @@
 }
 .choice-list button:hover { background: var(--jt-soft); }
 .choice-list button:focus-visible { outline-offset: -3px; }
-.choice-list [aria-pressed="true"] { background: var(--jt-tint); color: var(--jt-hover); font-weight: 600; }
+.choice-list :is([aria-pressed="true"], [aria-checked="true"]) { background: var(--jt-tint); color: var(--jt-hover); font-weight: 600; }
 .choice-list [aria-pressed="true"]::after { content: "✓"; margin-left: auto; }
+.choice-list [role="checkbox"]::after {
+    content: "";
+    margin-left: auto;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--jt-muted);
+    border-radius: 4px;
+}
+.choice-list [aria-checked="true"]::after {
+    content: "✓";
+    display: grid;
+    place-items: center;
+    font: bold 13px/1 system-ui;
+    background: var(--jt-brand);
+    border-color: var(--jt-brand);
+    color: var(--jt-paper);
+}
+.choice-found { flex: none; }
 .choice-list button + button { margin-top: 3px; }
-.choice-list button:is(:hover, [aria-pressed="true"]) { box-shadow: inset 0 0 0 1px #6153c65c; }
+.choice-list button:is(:hover, [aria-pressed="true"], [aria-checked="true"]) { box-shadow: inset 0 0 0 1px #6153c65c; }
 :is(.choice, .choice-list button).priority-choice {
     background-color: color-mix(in srgb, var(--priority) 18%, white);
     color: var(--jt-ink);

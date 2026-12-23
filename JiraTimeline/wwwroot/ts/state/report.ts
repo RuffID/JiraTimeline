@@ -4,12 +4,24 @@ import { issueEnd } from "./statusHistory.js";
 
 export const facets = ["project", "author", "assignee", "type", "priority", "status"] as const;
 export type Facet = typeof facets[number];
+export type FilterValue = string | string[];
+
+/** Одиночный выбор совместим с сохранёнными фильтрами. Пустой набор означает «Все». */
+export function selectedValues(value?: FilterValue): string[] {
+    return Array.isArray(value) ? value : value ? [value] : [];
+}
+
+export function filterValue(values: string[]): FilterValue | undefined {
+    const distinct = [...new Set(values.filter(Boolean))];
+    return distinct.length > 1 ? distinct : distinct[0];
+}
+
 export const orders = ["spent", "resolved", "created", "key", "summary", "project", "assignee", "duration", "type", "priority", "status"] as const;
 export type Order = typeof orders[number];
 export interface Filters {
     mode: "work" | "done" | "created";
     text: string;
-    values: Partial<Record<Facet, string>>;
+    values: Partial<Record<Facet, FilterValue>>;
     min: number | null;
     max: number | null;
     order: Order;
@@ -57,21 +69,23 @@ export function matchesType(issue: Pick<Issue, "typeId" | "type">, selected?: st
 export function selectRows(issues: Issue[], range: Period, filters: Filters): Row[] {
     const rows: Row[] = [];
     const query = filters.text.trim().toLowerCase();
-    const f = filters.values;
+    const selected = (key: Facet) => new Set(selectedValues(filters.values[key]));
+    const projects = selected("project"), types = selected("type"), statuses = selected("status");
+    const assignees = selected("assignee"), priorities = selected("priority"), authors = selected("author");
     for (const issue of issues) {
         if (query && !(issue.key + " " + issue.summary).toLowerCase().includes(query)) continue;
-        if (f.project && issue.project !== f.project) continue;
-        if (!matchesType(issue, f.type)) continue;
-        if (f.assignee && (issue.assigneeId || "-") !== f.assignee) continue;
-        if (f.priority && issue.priority !== f.priority) continue;
-        if (f.status && labelKey(issue.status, issue.statusId) !== f.status && typeGroup(issue.status) !== f.status) continue;
+        if (projects.size && !projects.has(issue.project)) continue;
+        if (types.size && !types.has(typeKey(issue)) && !types.has(typeGroup(issue.type))) continue;
+        if (assignees.size && !assignees.has(issue.assigneeId || "-")) continue;
+        if (priorities.size && !priorities.has(issue.priority)) continue;
+        if (statuses.size && !statuses.has(labelKey(issue.status, issue.statusId)) && !statuses.has(typeGroup(issue.status))) continue;
         if (filters.mode === "done" && (!issue.resolved || !inside(range, issue.resolved))) continue;
         if (filters.mode === "created" && !inside(range, issue.created)) continue;
 
         // Автор относится к записи, а исполнитель — к задаче. Чужие часы в итог не попадают.
-        const logs = issue.entries.filter(log => (!f.author || log.authorId === f.author)
+        const logs = issue.entries.filter(log => (!authors.size || authors.has(log.authorId))
             && (filters.mode !== "work" || inside(range, log.started)));
-        if (!logs.length && (filters.mode === "work" || f.author)) continue;
+        if (!logs.length && (filters.mode === "work" || authors.size)) continue;
         const spent = total(logs);
         if (filters.min !== null && spent < filters.min * 3600) continue;
         if (filters.max !== null && spent > filters.max * 3600) continue;

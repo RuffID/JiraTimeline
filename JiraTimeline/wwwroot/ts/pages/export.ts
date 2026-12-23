@@ -14,8 +14,8 @@ function refresh() {
 }
 
 export function setExportRows(version: string, range: Selection["range"], filters: Selection["filters"],
-    rows: Selection["rows"], groups?: Selection["groups"]) {
-    selection = rows.length ? { version, range, filters, rows, groups } : undefined;
+    rows: Selection["rows"], groups?: Selection["groups"], choices?: Selection["choices"]) {
+    selection = rows.length ? { version, range, filters, rows, groups, choices } : undefined;
     refresh();
 }
 

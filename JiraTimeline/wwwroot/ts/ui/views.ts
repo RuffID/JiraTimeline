@@ -5,7 +5,7 @@ import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { countTo, play, tween } from "../shared/motion.js";
 import { worklogs } from "./worklogs.js";
-import { buckets, extent, facets, total, type Filters, type Order, type Row } from "../state/report.js";
+import { buckets, extent, facets, filterValue, selectedValues, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
 import { choiceOption } from "./choices.js";
 import { caption, ticks, trendHeight, trendLabels, type Period, type Tick } from "../state/range.js";
@@ -151,12 +151,14 @@ export function options(data: Directory, projects: JiraProject[] | null, filters
         const items = data.choices[key].map(choiceOption);
         select.disabled = key === "project" && projects === null;
         select.replaceChildren(new Option(select.disabled ? "Нет справочника" : "Все", ""), ...items);
-        let selected = filters.values[key];
-        if ((key === "type" || key === "status") && selected && !items.some(option => option.value === selected)) {
-            const matching = items.filter(option => option.text === selected);
-            if (matching.length === 1) selected = filters.values[key] = matching[0].value;
-        }
-        if (selected && items.some(option => option.value === selected)) select.value = selected;
+        const available = new Set(items.map(item => item.value));
+        const selected = filterValue(selectedValues(filters.values[key]).flatMap(value => {
+            if (available.has(value)) return [value];
+            if (key !== "type" && key !== "status") return [];
+            const matching = items.filter(option => option.text === value);
+            return matching.length === 1 ? [matching[0].value] : [];
+        }));
+        if (selected) filters.values[key] = selected;
         else delete filters.values[key];
     }
 }

@@ -9,7 +9,7 @@ test("в окне задач тип и проект работают до раз
     tasks.dataset.stat = "issues";
     field("hours-stat").dataset.stat = "hours";
     field("people-stat").dataset.stat = "people";
-    saved.set(storageKey, JSON.stringify({ board: false, filters: { mode: "done" } }));
+    saved.set(storageKey, JSON.stringify({ board: false, mergeTypes: false, filters: { mode: "done" } }));
     const { bindDashboard, reportQuery, setReport } = await import("../../artifacts/frontend/pages/dashboard.js");
     const reload = t.mock.fn();
     bindDashboard(reload, t.mock.fn());

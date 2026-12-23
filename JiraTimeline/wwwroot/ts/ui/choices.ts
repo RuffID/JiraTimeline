@@ -1,11 +1,22 @@
 import { node } from "../shared/dom.js";
 import type { Choice } from "../state/catalog.js";
+import type { FilterValue } from "../state/report.js";
 import { addProjectIcon, addTypeIcon, avatar, priorityTone, statusTone } from "./identity.js";
 
 const controls = new Map<HTMLSelectElement, HTMLButtonElement>();
 const displayed = new WeakMap<HTMLButtonElement, HTMLOptionElement>();
 type TypeMode = { readonly merged: boolean; toggle(): void };
 const typeModes = new WeakMap<HTMLSelectElement, TypeMode>();
+const refreshOpen = new WeakMap<HTMLSelectElement, () => void>();
+
+export function setChoiceValues(select: HTMLSelectElement, value?: FilterValue) {
+    if (!Array.isArray(value)) {
+        select.value = value ?? "";
+        return;
+    }
+    const selected = new Set(value);
+    for (const option of select.options) option.selected = selected.has(option.value);
+}
 
 /** У таблицы и расшифровки разные выборки и независимое переключение одноимённых типов. */
 export function bindTypeMode(select: HTMLSelectElement, mode: TypeMode) {
@@ -75,11 +86,15 @@ export function bindChoices() {
                 if (!mode) throw new Error("Не настроена группировка для " + select.id);
                 mode.toggle();
                 updateLabel();
-                populate();
+                if (!select.multiple) populate();
                 place();
             };
             popup.append(merge);
         }
+        const found = node("button", "control choice-found", "Выбрать все найденные");
+        found.type = "button";
+        found.hidden = true;
+        if (select.multiple) popup.append(found);
         popup.append(list);
         select.hidden = true;
         select.after(trigger, popup);
@@ -87,27 +102,76 @@ export function bindChoices() {
         trigger.dataset.label = name;
         controls.set(select, trigger);
 
+        const visible = new Map<HTMLOptionElement, HTMLButtonElement>();
+        let first: HTMLOptionElement | undefined;
+        function markSelected() {
+            let remaining = false;
+            for (const [option, button] of visible) {
+                const checked = String(option.selected);
+                if (button.getAttribute("aria-checked") !== checked) button.setAttribute("aria-checked", checked);
+                if (option.value && !option.selected) remaining = true;
+            }
+            found.disabled = !remaining;
+        }
+
+        function change(option?: HTMLOptionElement) {
+            if (!option) {
+                for (const item of visible.keys()) item.selected = true;
+            } else if (option.value) {
+                option.selected = !option.selected;
+            } else {
+                select.value = "";
+            }
+            // «Все» — отсутствие ограничений, отдельно от явного набора найденных вариантов.
+            if (!option || option.value) select.options[0].selected = !Array.from(select.selectedOptions).some(item => item.value);
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        found.onclick = () => change();
+
         function populate() {
             const query = search.value.trim().toLocaleLowerCase("ru");
             const items: HTMLButtonElement[] = [];
+            first = select.options[0];
+            visible.clear();
             for (const option of select.options) {
+                if (select.multiple && query && !option.value) continue;
                 if (option.disabled || !option.text.toLocaleLowerCase("ru").includes(query)) continue;
                 const button = node("button", "", option.text);
                 decorate(button, select.id, option);
                 button.type = "button";
-                button.setAttribute("aria-pressed", String(option.selected));
-                button.onclick = () => {
-                    popup.hidePopover();
-                    select.value = option.value;
-                    select.dispatchEvent(new Event("change", { bubbles: true }));
-                    trigger.focus({ preventScroll: true });
-                };
+                if (select.multiple) {
+                    visible.set(option, button);
+                    button.setAttribute("role", "checkbox");
+                    button.onclick = () => change(option);
+                } else {
+                    button.setAttribute("aria-pressed", String(option.selected));
+                    button.onclick = () => {
+                        popup.hidePopover();
+                        select.value = option.value;
+                        select.dispatchEvent(new Event("change", { bubbles: true }));
+                        trigger.focus({ preventScroll: true });
+                    };
+                }
                 items.push(button);
             }
             list.replaceChildren(...items);
+            if (select.multiple) {
+                found.hidden = !query || !items.length;
+                markSelected();
+            }
             if (!items.length) list.append(node("p", "muted m-2", "Ничего не найдено"));
             list.scrollTop = 0;
         }
+
+        // Публикация отчёта и смена группировки могут заменить варианты при открытом поиске.
+        if (select.multiple) refreshOpen.set(select, () => {
+            if (!popup.matches(":popover-open")) return;
+            if (first === select.options[0]) return markSelected();
+            const scroll = list.scrollTop;
+            populate();
+            list.scrollTop = scroll;
+            place();
+        });
 
         function place() {
             if (!popup.matches(":popover-open")) return;
@@ -130,7 +194,7 @@ export function bindChoices() {
             search.hidden = caption.hidden = calendar || select.id === "mode";
             populate();
             place();
-            const current = list.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+            const current = list.querySelector<HTMLButtonElement>('[aria-pressed="true"], [aria-checked="true"]');
             (search.hidden ? current : search)?.focus({ preventScroll: true });
             if (current) list.scrollTop = current.offsetTop - list.offsetTop - 48;
         });
@@ -157,11 +221,19 @@ export function bindChoices() {
 
 export function refreshChoices() {
     for (const [select, trigger] of controls) {
-        const option = select.selectedOptions[0];
+        refreshOpen.get(select)?.();
+        const options = select.selectedOptions;
+        const option = options.length === 1 ? options[0] : undefined;
         trigger.disabled = select.disabled;
         if (option && displayed.get(trigger) === option) continue;
-        const text = option?.text ?? "Все";
-        trigger.title = text;
+        const text = options.length > 2 ? "Выбрано " + options.length
+            : options.length === 2 ? options[0].text + ", " + options[1].text : option?.text ?? "Все";
+        trigger.title = options.length > 2 ? Array.from(options, item => item.text).join(", ") : text;
+        if (!option) {
+            statusTone(trigger);
+            priorityTone(trigger);
+            trigger.classList.remove("priority-choice");
+        }
         trigger.replaceChildren(node("span", "truncate", text));
         if (select.id === "month") {
             // Все названия занимают одну ячейку сетки. Ширину задаёт самое длинное в текущем шрифте.
