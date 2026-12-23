@@ -45,7 +45,9 @@ public class JiraResponseTests
         }
 
         // Assert
-        string url = Uri.UnescapeDataString(Assert.Single(setup.Transport.Paths));
+        Assert.Equal(3, setup.Transport.Paths.Count);
+        Assert.All(tasks, task => Assert.Empty(task.History!.Changes));
+        string url = Uri.UnescapeDataString(setup.Transport.Paths[0]);
         Assert.Contains("jql=created <= now() ORDER BY created ASC, key ASC", url);
         Assert.Equal(["11", "12"], tasks.Select(issue => issue.StatusId));
         Assert.Null(tasks[0].Resolved);
@@ -374,7 +376,8 @@ public class JiraResponseTests
             Reply = (request, _) => new HttpResponseMessage(HttpStatusCode.OK)
             {
                 RequestMessage = request,
-                Content = new StringContent(body, Encoding.UTF8, "application/json")
+                Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/changelog", StringComparison.Ordinal)
+                    ? ImageClient.NO_CHANGES : body, Encoding.UTF8, "application/json")
             }
         };
     }

@@ -50,10 +50,12 @@ internal static class IssueMerge
         {
             Entries = saved.Entries,
             Content = saved.Content,
+            History = saved.History,
             AssigneeAvatarUrl = null,
             AssigneeAccountType = null
         };
         if (saved != comparable || saved.Entries.Count != merged.Entries.Count
+            || !SameHistory(saved.History, merged.History)
             || !SameDocument(saved.Content, merged.Content))
         {
             return false;
@@ -64,6 +66,13 @@ internal static class IssueMerge
             && prior.Started == entry.Started && prior.Seconds == entry.Seconds
             && prior.AuthorId == entry.AuthorId && prior.Author == entry.Author
             && SameDocument(prior.Note, entry.Note));
+    }
+
+    /// <summary>Новое время чтения того же журнала само по себе не меняет версию отчёта.</summary>
+    private static bool SameHistory(StatusHistory? left, StatusHistory? right)
+    {
+        return ReferenceEquals(left, right) || left is not null && right is not null
+            && left.Changes.SequenceEqual(right.Changes);
     }
 
     /// <summary>Сравнивает вложенные документы по значениям, независимо от порядка ключей после jsonb.</summary>

@@ -65,7 +65,7 @@ public class ReportStore(
             issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
                 entry.AuthorId, entry.Author, null, null, null) { Note = entry.Note }).ToList(),
             issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null, issue.StatusId)
-            { JiraId = issue.JiraId, Content = issue.Content });
+            { JiraId = issue.JiraId, History = issue.History, Content = issue.Content });
     }
 
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
@@ -89,7 +89,7 @@ public class ReportStore(
                     issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
                         entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor,
                     issue.TypeId, null, null, issue.StatusId)
-                    { JiraId = issue.JiraId, ContentRevision = issue.ContentRevision }).ToList(), null);
+                    { JiraId = issue.JiraId, History = issue.History, ContentRevision = issue.ContentRevision }).ToList(), null);
     }
 
     /// <inheritdoc />

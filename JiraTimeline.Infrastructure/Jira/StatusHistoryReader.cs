@@ -1,0 +1,122 @@
+using System.Text.Json;
+using HttpClientLibrary.Abstractions;
+using JiraTimeline.Application.Models;
+using static JiraTimeline.Infrastructure.Jira.JiraReader;
+
+namespace JiraTimeline.Infrastructure.Jira;
+
+/// <summary>Читает все страницы журнала, сохраняя только переходы и один справочник на проход.</summary>
+internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider clock)
+{
+    private Dictionary<string, StatusValue>? _statuses;
+
+    /// <summary>Сверяет смещения, полноту и порядок, не переходя по адресам из ответа Jira.</summary>
+    public async Task<StatusHistory> ReadAsync(string id, Issue issue, CancellationToken ct)
+    {
+        string path = $"issue/{Uri.EscapeDataString(id)}/changelog";
+        HashSet<string> seen = [];
+        List<StatusChange> changes = [];
+        int? total = null;
+        while (true)
+        {
+            int start = seen.Count;
+            JsonElement page = await client.GetAsync<JsonElement>($"{path}?startAt={start}&maxResults=100", null, ct);
+            int count = page.GetProperty("total").GetInt32();
+            total ??= count;
+            if (page.GetProperty("startAt").GetInt32() != start || count != total)
+            {
+                throw new InvalidDataException("Журнал Jira изменился во время загрузки.");
+            }
+
+            foreach (JsonElement entry in page.GetProperty("values").EnumerateArray())
+            {
+                string changeId = Required(entry, "id");
+                if (!seen.Add(changeId))
+                {
+                    throw new InvalidDataException("Повтор записи журнала Jira.");
+                }
+
+                await ReadChangesAsync(entry, changeId, issue, changes, ct);
+            }
+
+            bool last = page.GetProperty("isLast").GetBoolean();
+            if (last && seen.Count == total)
+            {
+                break;
+            }
+
+            if (last || seen.Count == start || seen.Count >= total)
+            {
+                throw new InvalidDataException("Неполный журнал Jira.");
+            }
+        }
+
+        if (changes.Count > 0 && changes[^1].To.Id is string latest
+            && issue.StatusId is not null && latest != issue.StatusId)
+        {
+            throw new InvalidDataException("Текущий статус не совпадает с журналом Jira.");
+        }
+
+        return new StatusHistory(clock.GetUtcNow(), changes);
+    }
+
+    /// <summary>Порядок элементов Jira сохраняет последовательность переходов с одинаковой датой.</summary>
+    private async Task ReadChangesAsync(JsonElement entry, string changeId, Issue issue,
+        List<StatusChange> changes, CancellationToken ct)
+    {
+        foreach (JsonElement item in entry.GetProperty("items").EnumerateArray())
+        {
+            string? field = Optional(item, "fieldId") ?? Optional(item, "field");
+            if (!string.Equals(field, "status", StringComparison.OrdinalIgnoreCase)
+                || Optional(item, "fieldtype") is not (null or "jira"))
+            {
+                continue;
+            }
+
+            string timestamp = Required(entry, "created");
+            bool compactOffset = timestamp.Length >= 5 && timestamp[^5] is '+' or '-';
+            bool colonOffset = timestamp.Length >= 6 && timestamp[^6] is '+' or '-' && timestamp[^3] == ':';
+            bool hasZone = timestamp.EndsWith('Z') || compactOffset || colonOffset;
+            if (!timestamp.Contains('T') || !hasZone)
+            {
+                throw new InvalidDataException("Нет времени или часового пояса перехода Jira.");
+            }
+
+            DateTimeOffset at = ParseDate(timestamp);
+            if (at < issue.Created || changes.Count > 0 && at < changes[^1].At)
+            {
+                throw new InvalidDataException("Неверная дата перехода Jira.");
+            }
+
+            StatusValue from = await ResolveAsync(item, "from", issue, ct);
+            StatusValue to = await ResolveAsync(item, "to", issue, ct);
+            changes.Add(new StatusChange(changeId, at, from, to));
+        }
+    }
+
+    /// <summary>По ID находит цвет категории. Для удалённого статуса оставляет исходную подпись без цвета.</summary>
+    private async Task<StatusValue> ResolveAsync(JsonElement item, string side, Issue issue, CancellationToken ct)
+    {
+        string? id = Optional(item, side);
+        string? name = Optional(item, side + "String");
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return new StatusValue(null, name, null);
+        }
+
+        if (id == issue.StatusId && issue.StatusColor is not null)
+        {
+            return new StatusValue(id, issue.Status, issue.StatusColor);
+        }
+
+        if (_statuses is null)
+        {
+            JsonElement rows = await client.GetAsync<JsonElement>("status", null, ct);
+            _statuses = rows.EnumerateArray().ToDictionary(row => Required(row, "id"),
+                row => new StatusValue(Required(row, "id"), Required(row, "name"),
+                    Optional(row.GetProperty("statusCategory"), "colorName")));
+        }
+
+        return _statuses.GetValueOrDefault(id) ?? new StatusValue(id, name, null);
+    }
+}

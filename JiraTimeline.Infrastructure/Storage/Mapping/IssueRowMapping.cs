@@ -15,6 +15,9 @@ public class IssueRowMapping : IEntityTypeConfiguration<IssueRow>
         builder.ToTable("Issues");
         builder.HasKey(row => row.Key);
         builder.HasIndex(row => row.JiraId).IsUnique();
+        builder.Property(row => row.History).HasColumnType("jsonb").HasConversion(
+            value => JsonSerializer.Serialize(value, JsonSerializerOptions.Default),
+            json => JsonSerializer.Deserialize<StatusHistory>(json, JsonSerializerOptions.Default));
         builder.Property(row => row.Content).HasColumnType("jsonb").HasConversion(
             value => JsonSerializer.Serialize(value, JsonSerializerOptions.Default),
             json => JsonSerializer.Deserialize<IssueContent>(json, JsonSerializerOptions.Default));

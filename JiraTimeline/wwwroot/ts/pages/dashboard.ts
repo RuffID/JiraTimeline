@@ -2,6 +2,7 @@ import type { CatalogPage, Report } from "../api/models.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { refreshedTask } from "../state/publication.js";
 import { refreshDiscussion } from "./discussion.js";
+import { bindDescription, clearDescription, showDetails } from "./description.js";
 import { el } from "../shared/dom.js";
 import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
@@ -14,7 +15,7 @@ import { reportChart } from "../ui/charts.js";
 import { captureReport } from "../ui/reportMotion.js";
 import { layoutKey } from "../state/columns.js";
 import { resizeColumns } from "../ui/columns.js";
-import { details, empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
+import { empty, options, projectColumns, projectTable, summary, table } from "../ui/views.js";
 import { bindChoices, bindTypeMode, refreshChoices } from "../ui/choices.js";
 import { bindDialogs } from "../ui/dialogs.js";
 import { bindThemes } from "../ui/themes.js";
@@ -22,7 +23,7 @@ import { bindMotion, press } from "../ui/segments.js";
 import { bindCalendar } from "../ui/calendar.js";
 import { insights } from "../ui/insights.js";
 import { projectLabel } from "../ui/identity.js";
-import { renderHelpTooltip } from "../shared/helpTooltip.js";
+import { bindHints } from "../ui/reportHints.js";
 import { setExportRows } from "./export.js";
 
 const pageSize = 50;
@@ -73,8 +74,11 @@ export function setReport(data: Report) {
     if (changed && breakdown.open && breakdown.dataset.kind) showInsights(breakdown.dataset.kind);
     if (openKey) {
         const row = refreshedTask(rows, openKey, previous?.jiraId);
-        if (row) details(row, data.site);
-        else drawer.close();
+        if (row) void showDetails(row, data.site);
+        else {
+            clearDescription();
+            drawer.close();
+        }
         const removed = refreshDiscussion(!!row, row?.issue.key !== openKey ||
             !previous?.contentRevision || previous.contentRevision !== row?.issue.contentRevision);
         if (!row || removed) {
@@ -89,7 +93,7 @@ function showInsights(kind: string) {
     if (!data) return;
     const names = { work: "Списания", done: "Решённые задачи", created: "Созданные задачи" };
     const scope = names[filters.mode] + " · " + caption(range);
-    insights(kind, rows, data.projects, scope, row => details(row, data.site), (field, value) => {
+    insights(kind, rows, data.projects, scope, row => void showDetails(row, data.site), (field, value) => {
         if (field === "project") {
             drill = "";
             prefs.projects = false;
@@ -255,34 +259,8 @@ function bindFilters(reload: () => void) {
     };
 }
 
-function bindHints() {
-    renderHelpTooltip(el("help-view"), {
-        title: "Вид отчёта",
-        text: [
-            [{ text: "Шахматка", bold: true }, " показывает срок задачи полосой. Цвет полосы соответствует статусу при последнем обновлении из Jira. Высота столбика отражает объём списаний, флажок отмечает решение."],
-            [{ text: "Проекты", bold: true }, " объединяют задачи в строки. Чем темнее ячейка, тем больше списано."],
-            [{ text: "Таблица", bold: true }, " показывает точные значения. Нажмите заголовок, чтобы отсортировать строки."],
-            [{ text: "Графики", bold: true }, " показывают динамику и доли списаний по всей выборке. Выберите столбцы, линию или кольцо."]
-        ]
-    });
-    renderHelpTooltip(el("help-mode"), {
-        title: "Что попадает в отчёт",
-        text: [
-            [{ text: "Списания за период", bold: true }, " — только работа за выбранные даты по задачам в любом статусе."],
-            [{ text: "Созданные за период", bold: true }, " — задачи, созданные в эти даты, даже без списаний. Учитываются все их часы."],
-            [{ text: "Решённые за период", bold: true }, " — все списания по задачам, завершённым в эти даты, включая работу до начала периода."]
-        ]
-    });
-    renderHelpTooltip(el("help-fit"), {
-        title: "Масштаб шахматки",
-        text: [
-            [{ text: "Весь срок задач", bold: true }, " подстраивает шкалу от самого раннего создания до последнего решения или учтённого списания."],
-            [{ text: "Выбранный период", bold: true }, " остаётся фильтром. Состав задач и суммы часов при смене масштаба сохраняются."]
-        ]
-    });
-}
-
 export function bindDashboard(reload: () => void, unauthorized: () => void) {
+    bindDescription(unauthorized);
     prefs = loadPreferences();
     filters = prefs.filters;
     bindMotion(prefs.motion, level => { prefs.motion = level; persist(); });
@@ -376,7 +354,7 @@ export function bindDashboard(reload: () => void, unauthorized: () => void) {
         }
         const key = event.target.closest<HTMLElement>("[data-key]")?.dataset.key;
         const row = rows.find(item => item.issue.key === key);
-        if (row) details(row, report.site);
+        if (row) void showDetails(row, report.site);
     };
     el("back").onclick = () => { page--; render(); };
     el("forward").onclick = () => { page++; render(); };

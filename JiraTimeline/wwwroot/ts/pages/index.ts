@@ -4,6 +4,7 @@ import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
 import { needsReport, readPeriod } from "../state/publication.js";
 import { bindDiscussion, refreshDiscussion } from "./discussion.js";
+import { clearDescription } from "./description.js";
 import { watchReport } from "./updates.js";
 import { bindExport, setExportLoading, cancelExport } from "./export.js";
 
@@ -71,6 +72,7 @@ function clearSession() {
     if (signedOut) return;
     signedOut = true;
     stopUpdates?.();
+    clearDescription();
     refreshDiscussion(false);
     scheduleRequest++;
     loading?.abort();
@@ -258,6 +260,7 @@ function init() {
     el("logout").onclick = () => action(async () => {
         ++epoch;
         loading?.abort();
+        clearDescription();
         window.clearTimeout(timer);
         stopUpdates?.();
         stopUpdates = undefined;

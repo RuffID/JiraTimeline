@@ -115,7 +115,8 @@ public class WebhookTests
             "issuetype":{"name":"Task","id":"7"},"status":{"name":"Active","statusCategory":{"key":"new"}},
             "priority":{"name":"High"},"assignee":null,"created":"2026-03-01T10:00:00Z","resolutiondate":null}}
             """,
-            """{"startAt":0,"total":0,"worklogs":[]}"""
+            """{"startAt":0,"total":0,"worklogs":[]}""",
+            ImageClient.NO_CHANGES
         ]);
         int call = 0;
         using ImageClient transport = new()
@@ -147,6 +148,7 @@ public class WebhookTests
         Assert.Empty(batch.Originals!);
         Assert.Null(batch.Checkpoint);
         Assert.Equal("Allowed", Assert.Single(batch.Report.Issues).Summary);
+        Assert.Empty(Assert.Single(batch.Report.Issues).History!.Changes);
         Assert.Equal(2, transport.Paths.Count(path => path.StartsWith("/rest/api/3/issue/101?", StringComparison.Ordinal)));
     }
 

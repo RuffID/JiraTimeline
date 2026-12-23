@@ -15,6 +15,43 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
     private const string SITE = "example.atlassian.net";
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
+    /// <summary>Переход со схемы вебхуков сохраняет документы и требует загрузить историю старых задач.</summary>
+    [Fact]
+    public async Task ResetsIncrementalBoundaryWithoutLosingDescriptions()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        Guid revision = Guid.NewGuid();
+        string content = JsonSerializer.Serialize(Assert.Single(Full(db.Now).Report.Issues).Content);
+        await db.RunAsync<TimelineContext>(async context =>
+        {
+            await context.Database.MigrateAsync("20261223080224_QueueJiraWebhooks", _ct);
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Imports" ("Id","Site","Updated","SyncStarted","FullStarted","DirectoryStarted")
+                VALUES (1,{SITE},{db.Now},{db.Now},{db.Now},{db.Now});
+                INSERT INTO "Issues" ("ImportId","Key","JiraId","Project","Summary","Type","Priority",
+                    "Status","StatusId","AssigneeId","Assignee","Created","ByStatus","Content","ContentRevision")
+                VALUES (1,'P-1','101','P','Test','Task','Low','Active','17','u','Alex',{db.Now},FALSE,
+                    {content}::jsonb,{revision});
+                """, _ct);
+        });
+
+        // Act
+        await db.InitializeAsync(SITE);
+        Issue saved = await ReadAsync(db);
+        SyncCheckpoint? prior = await CheckpointAsync(db);
+        await PublishAsync(db, Full(db.Now));
+        Issue updated = await ReadAsync(db);
+
+        // Assert
+        Assert.Null(prior);
+        Assert.Null(saved.History);
+        Assert.Equal("private", saved.Content!.Description!.Text);
+        Assert.Equal(saved.JiraId, updated.JiraId);
+        Assert.Single(updated.History!.Changes);
+        Assert.Equal(db.Now, (await CheckpointAsync(db))?.Started);
+    }
+
     /// <summary>Старый снимок остаётся доступен, следующая успешная загрузка возвращает частичный режим.</summary>
     [Fact]
     public async Task UpgradesFromStatusSnapshotAndBackfillsOnFullPublication()
@@ -42,6 +79,7 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
 
         // Assert
         Assert.Null(legacy.Content);
+        Assert.Null(legacy.History);
         Assert.Equal("17", legacy.StatusId);
         Assert.Null(prior);
         Assert.Equal(db.Now, (await CheckpointAsync(db))?.Started);
@@ -64,6 +102,7 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
         TimeEntry log = Assert.Single(saved.Entries);
         Issue edited = saved with
         {
+            History = new StatusHistory(db.Now, []),
             Content = saved.Content! with { Description = null, Comments = [], Attachments = [] },
             Entries = [log with { Note = log.Note! with { Body = null } }]
         };
@@ -83,6 +122,7 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
         // Assert
         Assert.NotEqual(address, current);
         Assert.Null(latest.Content!.Description);
+        Assert.Empty(latest.History!.Changes);
         Assert.Empty(latest.Content.Comments);
         Assert.Empty(latest.Content.Attachments);
         Assert.Null(Assert.Single(latest.Entries).Note!.Body);
@@ -98,6 +138,19 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
         Assert.Equal("team", comment.Note.Visibility?.GetProperty("value").GetString());
         Assert.Equal("private", Assert.Single(copy.Entries).Note?.Body?.Text);
         Issue publicIssue = Assert.Single(report.Issues);
+        StatusChange transition = Assert.Single(publicIssue.History!.Changes);
+        Assert.Equal("9", transition.ChangeId);
+        Assert.Equal("green", transition.From.Color);
+        Assert.Equal("17", transition.To.Id);
+        Assert.Equal(transition, Assert.Single(copy.History!.Changes));
+        Guid revision = publicIssue.ContentRevision!.Value;
+        IssueDescription? description = await db.ReadAsync<IDetailStore, IssueDescription?>(
+            store => store.DescriptionAsync(SITE, "P-1", revision, _ct));
+        Assert.Equal("private", description!.Body!.Text);
+        Assert.Null(await db.ReadAsync<IDetailStore, IssueDescription?>(
+            store => store.DescriptionAsync("other", "P-1", revision, _ct)));
+        Assert.Null(await db.ReadAsync<IDetailStore, IssueDescription?>(
+            store => store.DescriptionAsync(SITE, "P-1", Guid.NewGuid(), _ct)));
         Assert.Null(publicIssue.Content);
         Assert.Equal("101", publicIssue.JiraId);
         Assert.Equal("revision:" + publicIssue.ContentRevision, await AddressAsync(db));
@@ -150,7 +203,13 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
             [new JiraAttachment("file-1", "private.pdf", 42, "application/pdf", now, author)]);
         TimeEntry entry = new("11", now, 60, "u", "Alex") { Note = note };
         Issue issue = new("P-1", "Test", "P", "Task", "Active", "Low", "u", "Alex",
-            now, null, false, [entry], StatusId: "17") { JiraId = "101", Content = content };
+            now, null, false, [entry], StatusId: "17")
+        {
+            JiraId = "101",
+            Content = content,
+            History = new StatusHistory(now, [new StatusChange("9", now,
+                new StatusValue("15", "Done", "green"), new StatusValue("17", "Active", "blue"))])
+        };
         return new ImportBatch(new Report(SITE, now, [issue], [new JiraProject("1", "P", "Project")]), [],
             new SyncCheckpoint(now, now, now));
     }

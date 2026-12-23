@@ -1,5 +1,6 @@
 import type { Entry, Issue, JiraProject } from "../api/models.js";
 import { localDay, type Period, type Tick } from "./range.js";
+import { issueEnd } from "./statusHistory.js";
 
 export const facets = ["project", "author", "assignee", "type", "priority", "status"] as const;
 export type Facet = typeof facets[number];
@@ -100,8 +101,9 @@ export function extent(rows: Row[], fallback: Period, snapshot?: number): Period
     let end = -Infinity;
     for (const row of rows) {
         start = Math.min(start, Date.parse(row.issue.created));
-        end = Math.max(end, Date.parse(row.issue.resolved ?? row.issue.created));
-        if (!row.issue.resolved && snapshot !== undefined) end = Math.max(end, snapshot);
+        const finish = snapshot === undefined ? Date.parse(row.issue.resolved ?? row.issue.created)
+            : issueEnd(row.issue, snapshot);
+        end = Math.max(end, finish);
         for (const log of row.logs) {
             start = Math.min(start, Date.parse(log.started));
             end = Math.max(end, Date.parse(log.started));

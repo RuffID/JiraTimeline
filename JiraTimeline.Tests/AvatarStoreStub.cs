@@ -11,6 +11,12 @@ internal sealed class AvatarStoreStub(bool available) : IDetailStore, IAvatarRea
     public int Lookups { get; private set; }
 
     /// <inheritdoc />
+    public Task<IssueDescription?> DescriptionAsync(string site, string key, Guid revision, CancellationToken ct)
+    {
+        throw new NotSupportedException();
+    }
+
+    /// <inheritdoc />
     public Task<string?> ProjectIdAsync(string site, string key, CancellationToken ct)
     {
         throw new NotSupportedException();

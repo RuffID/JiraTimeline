@@ -5,6 +5,7 @@ namespace JiraTimeline.Tests;
 /// <summary>Имитирует загрузку файлов Jira и фиксирует фактические запросы за изображениями.</summary>
 internal sealed class ImageClient : HttpMessageHandler, IHttpClientFactory
 {
+    public const string NO_CHANGES = """{"startAt":0,"total":0,"isLast":true,"values":[]}""";
     public List<string> Paths { get; } = [];
     public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
     public Func<HttpRequestMessage, CancellationToken, HttpResponseMessage>? Reply { get; init; }

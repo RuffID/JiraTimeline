@@ -7,6 +7,29 @@ namespace JiraTimeline.Application;
 public class DetailsService(
     IJiraSource source, IDetailStore store, IAvatarReader reader, TimeProvider clock)
 {
+    /// <summary>Выдаёт администратору описание открытой редакции без обращения к Jira.</summary>
+    public async Task<ServiceResult<IssueDescription>> DescriptionAsync(ClaimsPrincipal user, string key,
+        Guid revision, CancellationToken ct)
+    {
+        if (!Dashboard.IsAdmin(user))
+        {
+            return ServiceResult<IssueDescription>.Fail(ServiceError.Unauthorized);
+        }
+
+        if (string.IsNullOrWhiteSpace(key) || revision == Guid.Empty)
+        {
+            return ServiceResult<IssueDescription>.Fail(ServiceError.MissingIssue);
+        }
+
+        IssueDescription? description = await store.DescriptionAsync(source.Site, key, revision, ct);
+        if (description is null)
+        {
+            return ServiceResult<IssueDescription>.Fail(ServiceError.StaleReport);
+        }
+
+        return ServiceResult<IssueDescription>.Success(description);
+    }
+
     /// <summary>Внешний адрес получен при импорте или чтении открытого обсуждения.</summary>
     public async Task<Avatar?> AvatarAsync(ClaimsPrincipal user, string id, CancellationToken ct)
     {

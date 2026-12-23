@@ -89,6 +89,8 @@
 .axis .tick.weekend { color: #b5334b; font-weight: 700; }
 .interval, .logged, .finish { position: absolute; top: 50%; }
 .interval {
+    overflow: hidden;
+    isolation: isolate;
     transform: translateY(-50%);
     height: 22px;
     border-radius: 7px;
@@ -99,6 +101,22 @@
 }
 .interval.past { border-start-start-radius: 0; border-end-start-radius: 0; }
 .interval.future { border-start-end-radius: 0; border-end-end-radius: 0; }
+.status-slice {
+    position: absolute;
+    inset-block: 0;
+    --slice-fill: color-mix(in srgb, var(--tone-bg, var(--jt-life)) 84%, var(--tone-ink, var(--jt-life)));
+    background: var(--slice-fill);
+}
+.status-blend {
+    position: absolute;
+    inset-block: 0;
+    left: 100%;
+    transform: translateX(-50%);
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(to right, var(--slice-fill), color-mix(in srgb, var(--tone-bg) 84%, var(--tone-ink)));
+}
+:where(.status-blend) { --tone-bg: var(--jt-life); --tone-ink: var(--jt-life); }
 /* У столбиков общая базовая линия. Флажок стоит на точной границе срока
  * выше столбика, поэтому при совпадении дат оба маркера видны. */
 .logged {

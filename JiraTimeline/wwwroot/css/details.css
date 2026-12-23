@@ -73,6 +73,21 @@ body:has(dialog[open]) { overflow: hidden; }
 .drawer[open] { display: flex; flex-direction: column; overflow: hidden; }
 .drawer-head, .entry-head, .detail-sum { flex: none; }
 .drawer h2, .entry-head h3 { line-height: 1.4; font-weight: 400; }
+.description-title { font-size: 1.05rem; margin: 18px 0 8px; }
+.issue-description { overflow-wrap: anywhere; min-width: 0; }
+.description-content { overflow-x: auto; line-height: 1.5; }
+.description-content :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05em; font-weight: 650; margin: .8em 0 .4em; }
+.description-content p { white-space: pre-wrap; margin: 0 0 .5em; }
+.description-content :is(ul, ol) { padding-inline-start: 1.5em; }
+.description-content :is(blockquote, .description-panel, pre) {
+    padding: .6em .8em;
+    border-inline-start: 3px solid var(--jt-brand);
+    background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.description-content table { border-collapse: collapse; width: 100%; margin-bottom: .6em; }
+.description-content :is(td, th) { padding: .4em .6em; border: 1px solid var(--jt-line); vertical-align: top; }
+.description-content th { background: color-mix(in srgb, currentColor 8%, transparent); }
+.description-content :last-child { margin-bottom: 0; }
 .task-body { display: flex; flex-direction: column; min-height: 0; }
 .task-info, .entries, .discussion-scroll {
     overflow: auto;

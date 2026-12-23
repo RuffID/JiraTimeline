@@ -65,7 +65,8 @@ public class JiraImportTests
     {
         // Arrange
         const string inactive = """[{"accountId":"inactive","displayName":"Олег","active":false}]""";
-        using Replies handler = new(PROFILE, FIRST_PROJECT, SECOND_PROJECT, USERS, inactive, "[]", PAGE, MORE, LAST);
+        using Replies handler = new(PROFILE, FIRST_PROJECT, SECOND_PROJECT, USERS, inactive, "[]",
+            PAGE, MORE, ImageClient.NO_CHANGES, LAST, ImageClient.NO_CHANGES);
         using HttpClient http = new(handler);
         ReportStoreStub store = new();
         Events events = new();
@@ -117,7 +118,9 @@ public class JiraImportTests
         Assert.Equal("/rest/api/3/users/search?startAt=3&maxResults=100", handler.Paths[5]);
         Assert.DoesNotContain("project in", Uri.UnescapeDataString(handler.Paths[6]), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("/rest/api/3/issue/101/worklog?startAt=1", handler.Paths[7]);
-        Assert.Contains("nextPageToken=a%2Bb", handler.Paths[8]);
+        Assert.EndsWith("issue/101/changelog?startAt=0&maxResults=100", handler.Paths[8]);
+        Assert.Contains("nextPageToken=a%2Bb", handler.Paths[9]);
+        Assert.EndsWith("issue/102/changelog?startAt=0&maxResults=100", handler.Paths[10]);
         Assert.NotNull(store.Saved.Projects);
         Assert.Equal(2, store.Saved.Projects.Count);
         Assert.Equal(new JiraProject("8", "XYZ", "Без задач"), store.Saved.Projects[1]);
@@ -250,7 +253,7 @@ public class JiraImportTests
     public async Task SuppressesSuccessOnWriteFailure()
     {
         // Arrange
-        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", LAST);
+        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", LAST, ImageClient.NO_CHANGES);
         using HttpClient http = new(handler);
         Events events = new();
         ReportStoreStub store = new() { Reject = true };

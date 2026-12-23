@@ -16,6 +16,7 @@ public class IssueRow
     public required string Status { get; init; }
     public string? StatusId { get; init; }
     public string? StatusColor { get; init; }
+    public StatusHistory? History { get; init; }
     public required string Priority { get; init; }
     public string? PriorityColor { get; init; }
     public required string AssigneeId { get; init; }

@@ -53,6 +53,12 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         return new JsonResult(new { success = true, data = new { token, authenticated = Dashboard.IsAdmin(User) } });
     }
 
+    /// <summary>Возвращает только сохранённое описание выбранной редакции задачи.</summary>
+    public async Task<JsonResult> OnGetDescriptionAsync(string key, Guid revision, CancellationToken ct)
+    {
+        return (await details.DescriptionAsync(User, key, revision, ct)).ToJson();
+    }
+
     /// <summary>Возвращает текст списания и дату получения, при первом просмотре обращается к Jira.</summary>
     public async Task<JsonResult> OnGetCommentAsync(string key, string id, CancellationToken ct)
     {

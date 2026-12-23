@@ -78,11 +78,19 @@ test("SignalR обновляет выбранный период и обсужд
         total: 1, comments: [{ id: "1", author: "Alex", created: date, text }]
     } });
     const late = Promise.withResolvers<Response>();
+    const lateDescription = Promise.withResolvers<Response>();
+    const descriptions = [];
     const replies = [success({ authenticated: true, token: "session" }), report("v1", "P-1", "a"), status("v1"),
         comments("Первый"), status("v2"), late.promise, status("v3"), report("v3", "P-3", "b"), comments("Новый"),
         status("v4"), report("v4", "P-3", "b"), success({})];
     const calls = [];
     t.mock.method(globalThis, "fetch", async (url, options) => {
+        const query = new URLSearchParams(url);
+        if (query.get("handler") === "Description") {
+            descriptions.push({ key: query.get("key"), revision: query.get("revision"), signal: options.signal });
+            if (descriptions.length === 1) return lateDescription.promise;
+            return success({ body: { source: "Новое описание", text: "Новое описание" } });
+        }
         calls.push({ query: new URLSearchParams(url), signal: options.signal });
         return replies.shift();
     });
@@ -104,7 +112,12 @@ test("SignalR обновляет выбранный период и обсужд
     await flush();
     assert.equal(calls[5].signal.aborted, true);
     late.resolve(report("v2", "P-2", "stale"));
+    lateDescription.resolve(success({ body: { source: "Старое", text: "Старое" } }));
     await flush();
+    assert.deepEqual(descriptions.map(item => [item.key, item.revision]), [["P-1", "a"], ["P-3", "b"]]);
+    assert.equal(descriptions[0].signal.aborted, true);
+    assert.match(field("details").textContent, /Новое описание/);
+    assert.doesNotMatch(field("details").textContent, /Старое/);
     assert.equal(field("drawer").open, true);
     assert.equal(field("discussion").open, true);
     assert.equal(field("discussion-key").textContent, "P-3");

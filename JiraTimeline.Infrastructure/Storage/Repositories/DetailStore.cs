@@ -13,6 +13,19 @@ public class DetailStore(
     IContextQueryRepository<AvatarRow, TimelineContext> avatars) : IDetailStore
 {
     /// <inheritdoc />
+    public async Task<IssueDescription?> DescriptionAsync(string site, string key, Guid revision, CancellationToken ct)
+    {
+        IssueContent? content = await imports.Query(asNoTracking: true)
+            .Where(report => report.Site == site)
+            .SelectMany(report => report.Issues)
+            .Where(issue => issue.Key == key && issue.ContentRevision == revision)
+            .Select(issue => issue.Content)
+            .SingleOrDefaultAsync(ct);
+
+        return content is null ? null : new IssueDescription(content.Description);
+    }
+
+    /// <inheritdoc />
     public Task<bool> HasIssueAsync(string site, string key, CancellationToken ct)
     {
         return imports.Query(asNoTracking: true)

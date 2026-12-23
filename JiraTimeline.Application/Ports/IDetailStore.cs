@@ -5,6 +5,9 @@ namespace JiraTimeline.Application;
 /// <summary>Дополнительные данные вне массового запроса отчёта.</summary>
 public interface IDetailStore
 {
+    /// <summary>Читает описание только из запрошенной редакции текущего снимка.</summary>
+    Task<IssueDescription?> DescriptionAsync(string site, string key, Guid revision, CancellationToken ct);
+
     /// <summary>Проверяет принадлежность задачи текущему отчёту.</summary>
     Task<bool> HasIssueAsync(string site, string key, CancellationToken ct);
 

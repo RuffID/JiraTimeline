@@ -35,7 +35,7 @@ public class IssueRefreshTests
     {
         // Arrange
         using ImageClient transport = Transport(PROFILE, CARD,
-            Page(0, LOG), Page(1, LOG.Replace("\"11\"", "\"33\"")));
+            Page(0, LOG), Page(1, LOG.Replace("\"11\"", "\"33\"")), ImageClient.NO_CHANGES);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         IndexModel page = setup.Page<IndexModel>();
@@ -62,7 +62,8 @@ public class IssueRefreshTests
         await RunAsync(setup);
 
         // Assert
-        Assert.Equal(4, transport.Paths.Count);
+        Assert.Equal(5, transport.Paths.Count);
+        Assert.EndsWith("issue/101/changelog?startAt=0&maxResults=100", transport.Paths[4]);
         Assert.Equal("/rest/api/3/myself", transport.Paths[0]);
         Assert.StartsWith("/rest/api/3/issue/101?fields=summary,", transport.Paths[1]);
         Assert.Contains("comment,attachment", transport.Paths[1]);
@@ -131,7 +132,7 @@ public class IssueRefreshTests
         // Arrange
         string card = CARD.Replace("\"done\"", "\"indeterminate\"").Replace("Closed", "Active");
         string logs = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
-        using ImageClient transport = Transport(PROFILE, card, logs);
+        using ImageClient transport = Transport(PROFILE, card, logs, ImageClient.NO_CHANGES);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         await setup.Page<IndexModel>().OnPostRefreshIssueAsync("P-1", saved.Version, _ct);
@@ -140,7 +141,7 @@ public class IssueRefreshTests
         await RunAsync(setup);
 
         // Assert
-        Assert.Equal(3, transport.Paths.Count);
+        Assert.Equal(4, transport.Paths.Count);
         ImportBatch batch = Assert.IsType<ImportBatch>(setup.Reports.Batch);
         Issue issue = Assert.Single(batch.Report.Issues);
         Assert.Equal("Active", issue.Status);
@@ -160,7 +161,8 @@ public class IssueRefreshTests
         string comment = """{"id":"5","created":"2026-03-05T07:00:00Z","body":"edited"}""";
         string discussion = moved.Replace("\"total\":0,\"comments\":[]", "\"total\":1,\"comments\":[" + comment + "]");
         string logs = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
-        using ImageClient transport = Transport(PROFILE, discussion, logs, moved, EMPTY, moved, EMPTY);
+        using ImageClient transport = Transport(PROFILE, discussion, logs, ImageClient.NO_CHANGES,
+            moved, EMPTY, ImageClient.NO_CHANGES, moved, EMPTY, ImageClient.NO_CHANGES);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         SyncService sync = setup.Services.GetRequiredService<SyncService>();
@@ -196,7 +198,7 @@ public class IssueRefreshTests
     public async Task SerializesRestoreQueuedDuringWebhookRead()
     {
         // Arrange
-        Queue<string> replies = new([PROFILE, CARD, EMPTY]);
+        Queue<string> replies = new([PROFILE, CARD, EMPTY, ImageClient.NO_CHANGES]);
         Task? restore = null;
         Action? start = null;
         using ImageClient transport = new()
@@ -239,7 +241,7 @@ public class IssueRefreshTests
     public async Task UnchangedIssueDoesNotPublish()
     {
         // Arrange
-        using ImageClient transport = Transport(PROFILE, CARD, EMPTY, PROFILE, CARD, EMPTY);
+        using ImageClient transport = Transport(PROFILE, CARD, EMPTY, ImageClient.NO_CHANGES, PROFILE, CARD, EMPTY, ImageClient.NO_CHANGES);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         IndexModel page = setup.Page<IndexModel>();
@@ -253,7 +255,7 @@ public class IssueRefreshTests
         await RunAsync(setup);
 
         // Assert
-        Assert.Equal(6, transport.Paths.Count);
+        Assert.Equal(8, transport.Paths.Count);
         Assert.Same(first, setup.Reports.Batch);
     }
 
@@ -320,6 +322,79 @@ public class IssueRefreshTests
     private static string Page(int start, string log)
     {
         return $$"""{"startAt":{{start}},"total":2,"worklogs":[{{log}}]}""";
+    }
+
+    /// <summary>Журнал сам меняет версию при повторном входе в статус, повторная доставка идемпотентна.</summary>
+    [Fact]
+    public async Task PublishesHistoryOnlyChangeOnce()
+    {
+        // Arrange
+        string card = CARD.Replace("\"status\":{", "\"status\":{\"id\":\"2\",");
+        const string first = """
+            {"startAt":0,"total":3,"isLast":false,"values":[
+             {"id":"a","items":[{"fieldId":"customfield_2","field":"Status","toString":"secret"}]},
+             {"id":"b","created":"2026-03-02T13:00:00.000+0300","items":[
+               {"fieldId":"status","from":"2","to":"1","toString":"Was active"}]}]}
+            """;
+        const string last = """
+            {"startAt":2,"total":3,"isLast":true,"values":[
+             {"id":"c","created":"2026-03-05T08:00:00Z","items":[
+               {"field":"status","from":"1","to":"2","toString":"Closed"}]}]}
+            """;
+        const string statuses = """
+            [{"id":"1","name":"Same","statusCategory":{"colorName":"blue"}},
+             {"id":"2","name":"Same","statusCategory":{"colorName":"green"}}]
+            """;
+        using ImageClient transport = Transport(PROFILE, card, EMPTY, ImageClient.NO_CHANGES,
+            card, EMPTY, first, statuses, last, card, EMPTY, first, statuses, last);
+        await using PageServices setup = new(transport: transport);
+        Seed(setup);
+        SyncService sync = setup.Services.GetRequiredService<SyncService>();
+        await sync.TryWebhookAsync("101", _ct);
+        ImportBatch original = Assert.IsType<ImportBatch>(setup.Reports.Batch);
+
+        // Act
+        await sync.TryWebhookAsync("101", _ct);
+        ImportBatch next = Assert.IsType<ImportBatch>(setup.Reports.Batch);
+        setup.Clock.Now = setup.Clock.Now.AddMinutes(2);
+        await sync.TryWebhookAsync("101", _ct);
+
+        // Assert
+        Assert.NotSame(original, next);
+        Assert.Same(next, setup.Reports.Batch);
+        StatusHistory history = Assert.Single(next.Report.Issues).History!;
+        Assert.Equal(["b", "c"], history.Changes.Select(item => item.ChangeId));
+        Assert.Equal(new DateTimeOffset(2026, 3, 2, 10, 0, 0, TimeSpan.Zero), history.Changes[0].At);
+        Assert.Equal(new StatusValue("1", "Same", "blue"), history.Changes[0].To);
+        Assert.Equal(new StatusValue("2", "Same", "green"), history.Changes[1].To);
+        Assert.DoesNotContain("secret", JsonSerializer.Serialize(history));
+        Assert.Equal(2, transport.Paths.Count(path => path == "/rest/api/3/status"));
+        Assert.Equal(2, transport.Paths.Count(path => path.EndsWith("/101/changelog?startAt=2&maxResults=100", StringComparison.Ordinal)));
+    }
+
+    /// <summary>Не заменяет опубликованные данные при нарушении контракта журнала.</summary>
+    [Theory]
+    [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[]}""")]
+    [InlineData("""{"startAt":0,"total":1,"isLast":false,"values":[]}""")]
+    [InlineData("""{"startAt":0,"total":2,"isLast":true,"values":[{"id":"a","items":[]},{"id":"a","items":[]}]}""")]
+    [InlineData("""{"startAt":1,"total":1,"isLast":true,"values":[]}""")]
+    [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[{"id":"a","created":"2026-03-02T00:00:00","items":[{"field":"status"}]}]}""")]
+    [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[{"id":"a","created":"2020-01-01T00:00:00Z","items":[{"field":"status"}]}]}""")]
+    public async Task RejectsIncompleteChangelog(string page)
+    {
+        // Arrange
+        using ImageClient transport = Transport(PROFILE, CARD, EMPTY, page);
+        await using PageServices setup = new(transport: transport);
+        Report saved = Seed(setup);
+        SyncService sync = setup.Services.GetRequiredService<SyncService>();
+
+        // Act
+        Exception? error = await Record.ExceptionAsync(() => sync.TryWebhookAsync("101", _ct));
+
+        // Assert
+        Assert.IsType<InvalidDataException>(error);
+        Assert.Same(saved, setup.Reports.Saved);
+        Assert.Null(setup.Reports.Batch);
     }
 
     /// <summary>Возвращает только подготовленные ответы без сети.</summary>

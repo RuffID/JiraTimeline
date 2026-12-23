@@ -312,6 +312,7 @@ public class ReportWriter(
             Key = issue.Key,
             JiraId = issue.JiraId,
             Content = issue.Content,
+            History = issue.History,
             Summary = issue.Summary,
             Project = issue.Project,
             Type = issue.Type,

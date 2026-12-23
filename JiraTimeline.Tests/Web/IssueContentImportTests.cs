@@ -43,14 +43,14 @@ public class IssueContentImportTests
     public async Task ReadsPrivateHistoryAndAllFileTypesWithoutDownloads()
     {
         // Arrange
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND));
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES));
 
         // Act
         Issue issue = await ReadOneAsync(setup);
         string json = JsonSerializer.Serialize(new Report("example", null, [issue], []));
 
         // Assert
-        Assert.Equal(2, setup.Transport.Paths.Count);
+        Assert.Equal(3, setup.Transport.Paths.Count);
         Assert.Contains("description,creator,updated,comment,attachment", setup.Transport.Paths[0]);
         Assert.EndsWith("issue/101/comment?startAt=1&maxResults=100&orderBy=created", setup.Transport.Paths[1]);
         IssueContent content = Assert.IsType<IssueContent>(issue.Content);
@@ -110,7 +110,7 @@ public class IssueContentImportTests
             page = PAGE.Replace("private.jpg", "changed.pdf");
         }
 
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND, PROFILE, page, second, EMPTY, EMPTY));
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE, page, second, ImageClient.NO_CHANGES, EMPTY, EMPTY));
         Issue original = await ReadOneAsync(setup);
         Seed(setup, original);
 
@@ -164,7 +164,7 @@ public class IssueContentImportTests
             author = new { accountId = "a", displayName = "Alex" }, comment = text,
             visibility = new { type = "group", value = "dev" }
         } });
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND, PROFILE,
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE,
             """{"issues":[],"isLast":true}""", """{"lastPage":true,"values":[{"worklogId":11}]}""", EMPTY, log));
         Issue original = await ReadOneAsync(setup);
         Seed(setup, original);
@@ -185,14 +185,14 @@ public class IssueContentImportTests
     {
         // Arrange
         string page = PAGE.Replace("\"comment\":{\"startAt\"", "\"other\":{\"startAt\"");
-        await using PageServices setup = new(transport: Transport(page, """{"startAt":0,"total":0,"comments":[]}"""));
+        await using PageServices setup = new(transport: Transport(page, """{"startAt":0,"total":0,"comments":[]}""", ImageClient.NO_CHANGES));
 
         // Act
         Issue issue = await ReadOneAsync(setup);
 
         // Assert
         Assert.Empty(issue.Content!.Comments);
-        Assert.EndsWith("issue/101/comment?startAt=0&maxResults=100&orderBy=created", setup.Transport.Paths.Last());
+        Assert.EndsWith("issue/101/comment?startAt=0&maxResults=100&orderBy=created", setup.Transport.Paths[1]);
     }
 
     /// <summary>Повтор ID вложения или неверный размер останавливает проход до публикации.</summary>
@@ -202,7 +202,7 @@ public class IssueContentImportTests
     public async Task RejectsInvalidAttachments(string previous, string invalid)
     {
         // Arrange
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND, PROFILE, PAGE.Replace(previous, invalid)));
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE, PAGE.Replace(previous, invalid)));
         Seed(setup, await ReadOneAsync(setup));
         ImportBatch? original = setup.Reports.Batch;
 
@@ -225,7 +225,7 @@ public class IssueContentImportTests
     public async Task RejectsBrokenHistory(string second)
     {
         // Arrange
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND, PROFILE, PAGE, second));
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE, PAGE, second));
         Seed(setup, await ReadOneAsync(setup));
         ImportBatch? previous = setup.Reports.Batch;
 

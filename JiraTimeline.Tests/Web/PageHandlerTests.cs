@@ -32,6 +32,7 @@ public class PageHandlerTests
             await page.OnGetCatalogAsync("user", null, 0, version, _ct),
             await page.OnGetStatusAsync(_ct),
             await page.OnGetScheduleAsync(_ct),
+            await page.OnGetDescriptionAsync("ABC-1", setup.Details.Revision, _ct),
             await page.OnPostScheduleAsync(true, "11:30", _ct),
             await page.OnGetCommentAsync("ABC-1", "1", _ct),
             await page.OnPostRefreshCommentAsync("ABC-1", "1", _ct),
@@ -61,6 +62,7 @@ public class PageHandlerTests
         Assert.False(setup.Queue.Current().Running);
         Assert.False(setup.Schedule.Enabled);
         Assert.Equal(0, setup.Details.Writes);
+        Assert.Equal(0, setup.Details.DescriptionReads);
     }
 
     /// <summary>Проверяет UTC, текущую версию и различие между пустым и отсутствующим справочником.</summary>
@@ -309,6 +311,32 @@ public class PageHandlerTests
         Assert.Equal("nosniff", page.Response.Headers.XContentTypeOptions.ToString());
         Assert.Equal("default-src 'none'; sandbox", page.Response.Headers.ContentSecurityPolicy.ToString());
         Assert.Equal(3, setup.Transport.Paths.Count);
+    }
+
+    /// <summary>Описание возвращается отдельно и только для действующей редакции.</summary>
+    [Fact]
+    public async Task ReadsOnlySavedDescription()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IndexModel page = setup.Page<IndexModel>();
+        Guid revision = setup.Details.Revision;
+        setup.Details.Description = new IssueDescription(new JiraBody(JsonSerializer.SerializeToElement("private"), "private"));
+
+        // Act
+        JsonElement body = Data(await page.OnGetDescriptionAsync("ABC-1", revision, _ct));
+        JsonResult stale = await page.OnGetDescriptionAsync("ABC-1", Guid.NewGuid(), _ct);
+        JsonResult missing = await page.OnGetDescriptionAsync("", revision, _ct);
+        setup.Details.Description = new IssueDescription(null);
+        JsonElement empty = Data(await page.OnGetDescriptionAsync("ABC-1", revision, _ct));
+
+        // Assert
+        Assert.Equal("private", body.GetProperty("body").GetProperty("text").GetString());
+        Assert.Single(body.EnumerateObject());
+        Error(stale, 409);
+        Error(missing, 404);
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("body").ValueKind);
+        Assert.Empty(setup.Transport.Paths);
     }
 
     /// <summary>Извлекает данные успешного JSON-ответа с настройками сериализации веб-приложения.</summary>

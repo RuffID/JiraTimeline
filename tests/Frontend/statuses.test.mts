@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { installDom, installTypeFilter } from "./dom.mts";
 import { timeline } from "../../artifacts/frontend/ui/timeline.js";
+import { statusIntervals, issueEnd } from "../../artifacts/frontend/state/statusHistory.js";
 import { details } from "../../artifacts/frontend/ui/views.js";
 import { defaults, extent, selectRows } from "../../artifacts/frontend/state/report.js";
 import { catalogs, directory, statusSelection } from "../../artifacts/frontend/state/catalog.js";
@@ -56,6 +57,7 @@ test("полоса срока использует цвет статуса Jira,
     const colors = ["blue", "yellow", "green", "blue-gray", "red", null, "other"];
     const tasks = colors.map((statusColor, i) => ({
         ...open, key: "P-" + i, statusColor, status: "Статус " + i,
+        history: { observedAt: next, changes: [] },
         resolved: statusColor === "green" ? new Date((start + end) / 2).toISOString() : null
     }));
     const rows = selectRows(tasks, range, { ...defaults(), mode: "created", order: "key", descending: false });
@@ -63,11 +65,68 @@ test("полоса срока использует цвет статуса Jira,
     for (const [i, color] of colors.entries()) {
         const lane = grid.children[i + 1].children[1];
         const bar = lane.children.find(item => item.classList.contains("interval"));
-        const tones = [...bar.classList].filter(name => name.startsWith("tone-"));
+        assert.equal(bar.children.length, 1);
+        const [slice] = bar.children;
+        const tones = [...slice.classList].filter(name => name.startsWith("tone-"));
         assert.deepEqual(tones, color && color !== "other" ? ["tone-" + color] : []);
-        assert.ok(bar.title.startsWith("Статус " + i + " · "));
+        assert.ok(slice.title.startsWith("Статус " + i + " · "));
         assert.equal(lane.children.some(item => item.classList.contains("finish")), color === "green");
     }
+});
+
+test("переходы после повторного открытия сохраняют границы, цвета, короткий интервал и полную длительность", t => {
+    installDom(t);
+    const time = ms => new Date(start + ms).toISOString();
+    const a = { id: "7", name: "Открыта", color: "blue" };
+    const b = { id: "8", name: "Готово", color: "green" };
+    const task = { ...open, created: time(-3600000), history: { observedAt: time(7200000), changes: [
+        { at: time(3600000), from: a, to: b },
+        { at: time(3600250), from: b, to: a }
+    ] } };
+    const visible = { ...range, end: start + 5400000 };
+    const finish = issueEnd(task, start);
+    assert.equal(finish, start + 7200000);
+    const parts = statusIntervals(task, visible, finish);
+    assert.deepEqual(parts.map(item => item.status.id), ["7", "8", "7"]);
+    assert.deepEqual(parts.map(item => item.to - item.from), [7200000, 250, 3599750]);
+    assert.equal(parts[0].left, 0);
+    assert.equal(parts[1].width, 100 * 250 / 5400000);
+    assert.equal(parts[2].left + parts[2].width, 100);
+    const grid = timeline([{ issue: task, logs: [], spent: 0 }], visible, undefined, start);
+    const lane = grid.children[1].children[1];
+    const bar = lane.children.find(item => item.classList.contains("interval"));
+    const [first, short, last] = bar.children;
+    assert.ok(first.classList.has("tone-blue"));
+    assert.ok(first.children[0].classList.has("status-blend"));
+    assert.ok(first.children[0].classList.has("tone-green"));
+    assert.ok(last.classList.has("tone-blue"));
+    assert.match(first.title, /Открыта .*→.*2 ч/);
+    assert.match(short.title, /Готово .*250 мс/);
+    bar.onpointerenter();
+    assert.match(first.title, /Готово .*250 мс/);
+    assert.match(last.title, /Готово .*250 мс/);
+    assert.equal(short.style.width, parts[1].width + "%");
+    assert.ok(bar.classList.has("past") && bar.classList.has("future"));
+    assert.equal(lane.children.some(item => item.classList.has("finish")), false);
+});
+
+test("неизвестный журнал и разрыв цепочки не подменяются текущим статусом", () => {
+    const first = { id: "1", name: "Первый", color: null };
+    const second = { id: "2", name: "Второй", color: "yellow" };
+    const at = ms => new Date(start + ms).toISOString();
+    assert.equal(statusIntervals(open, range, end)[0].status, null);
+    const issue = { ...open, resolved: at(4000), history: { observedAt: next, changes: [
+        { from: first, to: second, at: at(1000) },
+        { from: first, to: second, at: at(2000) },
+        { from: second, to: first, at: at(2000) },
+        { from: first, to: second, at: at(4000) }
+    ] } };
+    const finish = issueEnd(issue, end);
+    assert.equal(finish, start + 4000);
+    const visible = statusIntervals(issue, range, finish);
+    assert.deepEqual(visible.map(part => part.status), [first, null, first]);
+    assert.deepEqual(visible.map(part => part.width), [25, 25, 50]);
+    assert.deepEqual(statusIntervals(issue, { ...range, start: finish }, finish), []);
 });
 
 test("справочник статусов сохраняет ID и старые записи при независимой группировке фильтров", () => {

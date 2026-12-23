@@ -3,6 +3,7 @@ import type { ProjectGroup } from "../state/groups.js";
 import { dateLabel, hours, node } from "../shared/dom.js";
 import { position, ticks, type Period, type Tick } from "../state/range.js";
 import { buckets, total, type Row } from "../state/report.js";
+import { issueEnd, statusIntervals, type StatusInterval } from "../state/statusHistory.js";
 
 function place(item: HTMLElement, range: Period, from: number, to?: number) {
     const start = position(range, from);
@@ -24,16 +25,65 @@ function scale(range: Period, parts: Tick[]) {
     return band;
 }
 
+const moment = new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"
+});
+
+function intervalTitle(part: StatusInterval) {
+    const name = part.status?.name || (part.status?.id ? "Статус " + part.status.id : "Статус неизвестен");
+    const elapsed = part.to - part.from;
+    const seconds = Math.floor(elapsed / 1000);
+    const duration = [seconds && hours(seconds), elapsed % 1000 && elapsed % 1000 + " мс"].filter(Boolean).join(" ");
+    return name + " · " + moment.format(part.from) + " → " + moment.format(part.to) + " · " + duration;
+}
+
+function paintHistory(bar: HTMLElement, parts: StatusInterval[]) {
+    const titles = parts.map(intervalTitle);
+    const slices: HTMLElement[] = [];
+    for (const [index, part] of parts.entries()) {
+        const slice = node("span", "status-slice");
+        statusTone(slice, part.status?.color);
+        slice.title = titles[index];
+        slices.push(slice);
+        slice.style.left = part.left + "%";
+        slice.style.width = part.width + "%";
+        bar.append(slice);
+        const next = parts[index + 1];
+        if (next && next.status?.color !== part.status?.color) {
+            const blend = node("span", "status-blend");
+            statusTone(blend, next.status?.color);
+            // С каждой стороны переход занимает максимум пятую часть меньшего интервала.
+            blend.style.width = "min(10px, " + 40 * Math.min(1, next.width / part.width) + "%)";
+            slice.append(blend);
+        }
+    }
+    if (parts.length < 2) return;
+    // У слишком узких для наведения участков сохраняем точную ширину и дублируем даты у соседей.
+    bar.onpointerenter = () => {
+        const pixels = bar.getBoundingClientRect().width / 100;
+        const short = parts.map(part => part.width * pixels < 2);
+        for (const [index, slice] of slices.entries()) {
+            if (short[index]) {
+                slice.title = titles[index];
+                continue;
+            }
+            let first = index;
+            let last = index;
+            while (short[first - 1]) first--;
+            while (short[last + 1]) last++;
+            slice.title = titles.slice(first, last + 1).join("\n");
+        }
+    };
+}
+
 function track(row: Row, range: Period, parts: Tick[], lines: HTMLElement, values: number[], peak: number, snapshot: number): HTMLElement {
     const lane = node("div", "lane");
     lane.append(lines.cloneNode(true));
     const from = Date.parse(row.issue.created);
-    const to = row.issue.resolved ? Date.parse(row.issue.resolved) : Math.max(from, snapshot);
+    const to = issueEnd(row.issue, snapshot);
     if (to >= range.start && from < range.end) {
         const bar = node("span", "interval");
-        statusTone(bar, row.issue.statusColor);
-        const resolution = row.issue.resolved ? dateLabel(row.issue.resolved) : "Не решена";
-        bar.title = row.issue.status + " · " + dateLabel(row.issue.created) + " → " + resolution;
+        paintHistory(bar, statusIntervals(row.issue, range, to));
         bar.classList.toggle("past", from < range.start);
         bar.classList.toggle("future", !row.issue.resolved || to >= range.end);
         place(bar, range, from, to);

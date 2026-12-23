@@ -41,7 +41,8 @@ public class IncrementalImportTests
             """;
         const string updated = """{"values":[{"worklogId":11}],"lastPage":false,"until":1772701100000}""";
         const string more = """{"values":[{"worklogId":22}],"lastPage":true}""";
-        Queue<string> replies = new([PROFILE, page, EMPTY, updated, more, more, "[" + LOG + "]"]);
+        Queue<string> replies = new([PROFILE, page, ImageClient.NO_CHANGES, ImageClient.NO_CHANGES,
+            EMPTY, updated, more, more, "[" + LOG + "]"]);
         Task<string>? body = null;
         using ImageClient transport = Transport(replies, request =>
         {
@@ -65,11 +66,13 @@ public class IncrementalImportTests
         Assert.Equal("/rest/api/3/myself", transport.Paths[0]);
         Assert.Contains("updated >= \"-65m\"", Uri.UnescapeDataString(transport.Paths[1]));
         Assert.DoesNotContain("worklog", transport.Paths[1]);
-        Assert.EndsWith("nextPageToken=a%2Bb", transport.Paths[2]);
-        Assert.EndsWith("worklog/updated?since=" + Now.AddMinutes(-65).ToUnixTimeMilliseconds(), transport.Paths[3]);
-        Assert.EndsWith("worklog/updated?since=1772701100000", transport.Paths[4]);
-        Assert.Contains("worklog/deleted?since=", transport.Paths[5]);
-        Assert.EndsWith("worklog/list", transport.Paths[6]);
+        Assert.EndsWith("issue/1/changelog?startAt=0&maxResults=100", transport.Paths[2]);
+        Assert.EndsWith("issue/2/changelog?startAt=0&maxResults=100", transport.Paths[3]);
+        Assert.EndsWith("nextPageToken=a%2Bb", transport.Paths[4]);
+        Assert.EndsWith("worklog/updated?since=" + Now.AddMinutes(-65).ToUnixTimeMilliseconds(), transport.Paths[5]);
+        Assert.EndsWith("worklog/updated?since=1772701100000", transport.Paths[6]);
+        Assert.Contains("worklog/deleted?since=", transport.Paths[7]);
+        Assert.EndsWith("worklog/list", transport.Paths[8]);
         Assert.NotNull(body);
         Assert.Equal("""{"ids":[11]}""", await body);
         ImportBatch batch = Assert.IsType<ImportBatch>(setup.Reports.Batch);
@@ -138,7 +141,7 @@ public class IncrementalImportTests
 
     /// <summary>Для новой открытой задачи загружается также история до контрольной даты.</summary>
     [Fact]
-    public async Task FetchesHistoryOnlyForNewIssues()
+    public async Task FetchesAllWorklogsAndStatusHistoryForNewIssue()
     {
         // Arrange
         const string page = """
@@ -149,7 +152,13 @@ public class IncrementalImportTests
              "created":"2026-03-01T10:00:00Z"}}],"isLast":true}
             """;
         string entries = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
-        await using PageServices setup = new(transport: Transport(new([PROFILE, page, NO_LOGS, NO_LOGS, entries])));
+        const string history = """
+            {"startAt":0,"total":1,"isLast":true,"values":[
+             {"id":"h","created":"2026-03-02T10:00:00+02:00","items":[
+              {"fieldId":"status","from":"5","fromString":"Old","to":"7","toString":"Open"}]}]}
+            """;
+        const string statuses = """[{"id":"7","name":"Open","statusCategory":{"colorName":"blue-gray"}}]""";
+        await using PageServices setup = new(transport: Transport(new([PROFILE, page, history, statuses, NO_LOGS, NO_LOGS, entries])));
         Seed(setup, []);
 
         // Act
@@ -159,6 +168,10 @@ public class IncrementalImportTests
         Assert.EndsWith("issue/1/worklog?startAt=0&maxResults=100", setup.Transport.Paths.Last());
         Issue issue = Assert.Single(setup.Reports.Saved!.Issues);
         Assert.Equal("42", Assert.Single(issue.Content!.Attachments).Id);
+        StatusChange change = Assert.Single(issue.History!.Changes);
+        Assert.Equal(new StatusValue("5", "Old", null), change.From);
+        Assert.Equal(new StatusValue("7", "Open", "blue-gray"), change.To);
+        Assert.Equal(TimeSpan.Zero, change.At.Offset);
         Assert.Null(issue.Resolved);
         Assert.Equal("7", issue.StatusId);
         Assert.Equal("1", issue.JiraId);
@@ -284,8 +297,9 @@ public class IncrementalImportTests
              "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}}],"isLast":true}
             """;
         const string colors = """{"startAt":0,"isLast":true,"values":[{"id":"3","statusColor":"#abcdef"}]}""";
-        Queue<string> replies = new([PROFILE, page, colors, NO_LOGS, NO_LOGS, PROFILE, page, NO_LOGS, NO_LOGS,
-            PROFILE, PROJECTS, page, colors, NO_LOGS, NO_LOGS]);
+        Queue<string> replies = new([PROFILE, page, colors, ImageClient.NO_CHANGES, NO_LOGS, NO_LOGS,
+            PROFILE, page, ImageClient.NO_CHANGES, NO_LOGS, NO_LOGS,
+            PROFILE, PROJECTS, page, colors, ImageClient.NO_CHANGES, NO_LOGS, NO_LOGS]);
         await using PageServices setup = new(transport: Transport(replies));
         setup.Clock.Now = Now;
         using IServiceScope second = setup.Services.CreateScope();

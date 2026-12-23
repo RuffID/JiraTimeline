@@ -185,7 +185,9 @@ export function details(row: Row, site: string) {
         field.append(value);
         meta.append(node("dt", "", label), field);
     }
-    info.append(node("h2", "", item.summary), meta);
+    const description = node("div", "issue-description");
+    description.setAttribute("aria-live", "polite");
+    info.append(node("h2", "", item.summary), meta, node("h3", "description-title", "Описание"), description);
     const list = node("ul", "entries");
     list.tabIndex = 0;
     list.setAttribute("aria-label", "Списания задачи");
@@ -243,6 +245,7 @@ export function details(row: Row, site: string) {
     if (!dialog.open) dialog.showModal();
     else play(content, [{ opacity: .35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 190);
     dialog.scrollTop = 0;
+    return description;
 }
 
 export function empty(message: string, text: string) {

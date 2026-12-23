@@ -211,6 +211,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<DateTimeOffset>("Created")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("History")
+                        .HasColumnType("jsonb");
+
                     b.Property<int>("ImportId")
                         .HasColumnType("integer");
 

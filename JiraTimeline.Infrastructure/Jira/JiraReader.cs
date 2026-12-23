@@ -117,6 +117,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         const string JQL = "created <= now() ORDER BY created ASC, key ASC";
         HashSet<string> entries = [];
         IssueContentReader content = new(client);
+        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
         {
@@ -126,7 +127,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             List<TimeEntry> logs = await ReadEntriesAsync(id, fields, entries, ct);
             string? color = await palette.FindAsync(fields, ct);
             Issue issue = ParseIssue(key, fields, logs, color);
-            yield return issue with { JiraId = id, Content = await content.ReadAsync(id, fields, ct) };
+            yield return issue with
+            {
+                JiraId = id,
+                Content = await content.ReadAsync(id, fields, ct),
+                History = await history.ReadAsync(id, issue, ct)
+            };
         }
     }
 
@@ -156,7 +162,9 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct);
         IssueContent content = await new IssueContentReader(client).ReadAsync(id, fields, ct);
 
-        return ParseIssue(currentKey, fields, logs, color) with { JiraId = id, Content = content };
+        Issue issue = ParseIssue(currentKey, fields, logs, color);
+        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
+        return issue with { JiraId = id, Content = content, History = await history.ReadAsync(id, issue, ct) };
     }
 
     /// <inheritdoc />
@@ -173,6 +181,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         string jql = FormattableString.Invariant($"updated >= \"-{minutes}m\" AND created <= now() ORDER BY updated ASC, key ASC");
         List<Issue> issues = [];
         IssueContentReader content = new(client);
+        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
         {
@@ -180,7 +189,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             JsonElement fields = row.GetProperty("fields");
             string? color = await palette.FindAsync(fields, ct);
             Issue issue = ParseIssue(Required(row, "key"), fields, [], color);
-            issues.Add(issue with { JiraId = id, Content = await content.ReadAsync(id, fields, ct) });
+            issues.Add(issue with
+            {
+                JiraId = id,
+                Content = await content.ReadAsync(id, fields, ct),
+                History = await history.ReadAsync(id, issue, ct)
+            });
         }
 
         WorklogChanges reader = new(client);

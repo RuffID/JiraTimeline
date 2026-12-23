@@ -13,6 +13,17 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore, ICommentCa
     public int Writes { get; private set; }
     public bool Concurrent { get; init; }
     public bool Removed { get; set; }
+    public Guid Revision { get; } = Guid.NewGuid();
+    public IssueDescription? Description { get; set; }
+    public int DescriptionReads { get; private set; }
+
+    /// <inheritdoc />
+    public Task<IssueDescription?> DescriptionAsync(string site, string key, Guid revision, CancellationToken ct)
+    {
+        DescriptionReads++;
+        bool matches = site == "https://example.atlassian.net" && key == "ABC-1" && revision == Revision;
+        return Task.FromResult(matches ? Description : null);
+    }
 
     /// <inheritdoc />
     public Task<string?> ProjectIdAsync(string site, string key, CancellationToken ct)

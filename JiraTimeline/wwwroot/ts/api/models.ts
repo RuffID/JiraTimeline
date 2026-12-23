@@ -32,10 +32,26 @@ export interface Entry {
     author: string;
 }
 
+export interface StatusValue {
+    id: string | null;
+    name: string | null;
+    color: string | null;
+}
+
+export interface StatusHistory {
+    observedAt: string;
+    changes: { changeId: string; at: string; from: StatusValue; to: StatusValue }[];
+}
+
+export interface IssueDescription {
+    body: { source: unknown; text: string } | null;
+}
+
 export interface Issue {
     key: string;
     jiraId: string | null;
     contentRevision: string | null;
+    history: StatusHistory | null;
     summary: string;
     project: string;
     type: string;

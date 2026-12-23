@@ -13,6 +13,9 @@ public record Issue(
     /// <summary>Постоянный ID Jira сохраняется при смене ключа или проекта.</summary>
     public string? JiraId { get; init; }
 
+    /// <summary>До первой загрузки журнала история неизвестна.</summary>
+    public StatusHistory? History { get; init; }
+
     /// <summary>Редакция для обновления открытого обсуждения, без передачи самого документа.</summary>
     public Guid? ContentRevision { get; init; }
 
