@@ -54,15 +54,36 @@ public class WorkerTests
             page += "," + second;
         }
 
+        bool unstable = scenario is "history" or "worklog";
         Queue<string> replies = new([
             """{"accountId":"owner"}""",
             """{"startAt":0,"isLast":true,"total":0,"values":[]}""",
             """[{"accountId":"owner","displayName":"Alex"}]""",
             "[]",
-            page + """],"isLast":false}""",
-            ImageClient.NO_CHANGES,
-            """{"startAt":1,"total":1,"values":[],"private":"secret"}"""
+            page + (unstable ? """],"isLast":true}""" : """],"isLast":false}"""),
+            ImageClient.NO_CHANGES
         ]);
+        if (unstable)
+        {
+            const string shifted = """{"startAt":1,"total":1,"values":[],"private":"secret"}""";
+            int remaining = scenario == "worklog" ? 3 : 4;
+            for (int i = 0; i < remaining; i++)
+            {
+                replies.Enqueue(shifted);
+            }
+
+            replies.Enqueue(second);
+            if (scenario == "history")
+            {
+                replies.Enqueue("""{"startAt":0,"total":0,"worklogs":[]}""");
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                replies.Enqueue(shifted);
+            }
+        }
+
         ImageClient transport = new()
         {
             Reply = (request, _) => new HttpResponseMessage(HttpStatusCode.OK)
@@ -87,6 +108,7 @@ public class WorkerTests
 
             // Assert
             Assert.Equal(0, failed.Revision);
+            Assert.Empty(replies);
             Assert.Null(setup.Reports.Batch);
             Assert.Equal("Не удалось обновить отчёт. Проверьте подключение и журнал сервера.", failed.Error);
             Assert.Equal(2, logs.Entries.Count);

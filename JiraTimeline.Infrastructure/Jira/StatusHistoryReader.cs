@@ -7,12 +7,18 @@ using static JiraTimeline.Infrastructure.Jira.JiraReader;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает все страницы журнала, сохраняя только переходы и один справочник на проход.</summary>
-internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider clock)
+internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider clock, ILogger? logger)
 {
     private Dictionary<string, StatusValue>? _statuses;
 
     /// <summary>Сверяет смещения, полноту и порядок, не переходя по адресам из ответа Jira.</summary>
-    public async Task<StatusHistory> ReadAsync(string id, Issue issue, CancellationToken ct)
+    public Task<StatusHistory> ReadAsync(string id, Issue issue, CancellationToken ct)
+    {
+        return JiraPageChange.ReadAsync(_ => ReadPagesAsync(id, issue, ct), logger, ct);
+    }
+
+    /// <summary>На каждой попытке собирает журнал от первой записи до текущего статуса.</summary>
+    private async Task<StatusHistory> ReadPagesAsync(string id, Issue issue, CancellationToken ct)
     {
         string path = $"issue/{Uri.EscapeDataString(id)}/changelog";
         HashSet<string> seen = [];
@@ -22,12 +28,7 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
         {
             int start = seen.Count;
             JsonElement page = await client.GetAsync<JsonElement>($"{path}?startAt={start}&maxResults=100", null, ct);
-            int count = page.GetProperty("total").GetInt32();
-            total ??= count;
-            if (page.GetProperty("startAt").GetInt32() != start || count != total)
-            {
-                throw SyncFailure.Invalid("Журнал Jira изменился во время загрузки.");
-            }
+            total = JiraPageChange.Check(page, start, total, id, "Журнал Jira изменился во время загрузки.");
 
             foreach (JsonElement entry in page.GetProperty("values").EnumerateArray())
             {
@@ -55,7 +56,10 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
         if (changes.Count > 0 && changes[^1].To.Id is string latest
             && issue.StatusId is not null && latest != issue.StatusId)
         {
-            throw SyncFailure.Invalid("Текущий статус не совпадает с журналом Jira.");
+            // Повтор одного журнала не обновит уже прочитанный статус карточки.
+            InvalidDataException failure = SyncFailure.Invalid("Текущий статус не совпадает с журналом Jira.");
+            SyncFailure.MarkUnstableIssue(failure);
+            throw failure;
         }
 
         return new StatusHistory(clock.GetUtcNow(), changes);

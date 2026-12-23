@@ -8,7 +8,7 @@ using JiraTimeline.Application;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает палитру по требованию и переиспользует её до обновления справочников.</summary>
-public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
+public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null, ILogger? logger = null)
 {
     private Dictionary<string, string?>? _colors = cache?.Colors;
 
@@ -30,7 +30,7 @@ public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
         {
             try
             {
-                _colors = await ReadAsync(ct);
+                _colors = await JiraPageChange.ReadAsync(_ => ReadAsync(ct), logger, ct);
             }
             catch (HttpRequestFailedException failure) when (failure.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {
@@ -55,10 +55,7 @@ public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
         {
             int offset = colors.Count;
             JsonElement page = await client.GetAsync<JsonElement>($"priority/search?startAt={offset}&maxResults=100", null, ct);
-            if (page.GetProperty("startAt").GetInt32() != offset)
-            {
-                throw SyncFailure.Invalid("Смещение страницы приоритетов Jira изменилось.");
-            }
+            JiraPageChange.CheckOffset(page, offset, "Смещение страницы приоритетов Jira изменилось.");
 
             foreach (JsonElement priority in page.GetProperty("values").EnumerateArray())
             {

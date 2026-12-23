@@ -377,13 +377,13 @@ public class IssueRefreshTests
     [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[]}""")]
     [InlineData("""{"startAt":0,"total":1,"isLast":false,"values":[]}""")]
     [InlineData("""{"startAt":0,"total":2,"isLast":true,"values":[{"id":"a","items":[]},{"id":"a","items":[]}]}""")]
-    [InlineData("""{"startAt":1,"total":1,"isLast":true,"values":[]}""")]
+    [InlineData("""{"startAt":1,"total":1,"isLast":true,"values":[]}""", 7)]
     [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[{"id":"a","created":"2026-03-02T00:00:00","items":[{"field":"status"}]}]}""")]
     [InlineData("""{"startAt":0,"total":1,"isLast":true,"values":[{"id":"a","created":"2020-01-01T00:00:00Z","items":[{"field":"status"}]}]}""")]
-    public async Task RejectsIncompleteChangelog(string page)
+    public async Task RejectsIncompleteChangelog(string page, int requests = 4)
     {
         // Arrange
-        using ImageClient transport = Transport(PROFILE, CARD, EMPTY, page);
+        using ImageClient transport = Transport(PROFILE, CARD, EMPTY, page, page, page, page);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         SyncService sync = setup.Services.GetRequiredService<SyncService>();
@@ -393,6 +393,7 @@ public class IssueRefreshTests
 
         // Assert
         Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(requests, transport.Paths.Count);
         Assert.Same(saved, setup.Reports.Saved);
         Assert.Null(setup.Reports.Batch);
     }

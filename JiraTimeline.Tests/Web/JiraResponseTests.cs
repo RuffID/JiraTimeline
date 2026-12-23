@@ -134,9 +134,9 @@ public class JiraResponseTests
 
     /// <summary>Смещение страницы приоритетов должно продвигаться и совпадать с запрошенным.</summary>
     [Theory]
-    [InlineData("""{"startAt":10,"values":[],"isLast":true}""")]
-    [InlineData("""{"startAt":0,"values":[],"isLast":false}""")]
-    public async Task RejectsUnstablePriorityPages(string body)
+    [InlineData("""{"startAt":10,"values":[],"isLast":true}""", 4)]
+    [InlineData("""{"startAt":0,"values":[],"isLast":false}""", 1)]
+    public async Task RejectsUnstablePriorityPages(string body, int requests)
     {
         // Arrange
         await using PageServices setup = new(transport: JsonTransport(body));
@@ -148,7 +148,8 @@ public class JiraResponseTests
 
         // Assert
         Assert.IsType<InvalidDataException>(error);
-        Assert.Single(setup.Transport.Paths);
+        Assert.Equal(requests, setup.Transport.Paths.Count);
+        Assert.All(setup.Transport.Paths, path => Assert.EndsWith("priority/search?startAt=0&maxResults=100", path));
     }
 
     /// <summary>Отмена вызывающего кода не подменяется ошибкой Jira или отсутствующей картинкой.</summary>

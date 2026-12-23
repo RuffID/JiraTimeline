@@ -7,20 +7,18 @@ using static JiraTimeline.Infrastructure.Jira.JiraReader;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Собирает доступное содержимое задачи без запросов к адресам вложений и профилей.</summary>
-internal class IssueContentReader(IHttpApiClient client)
+internal class IssueContentReader(IHttpApiClient client, ILogger? logger)
 {
-    private readonly HashSet<string> _attachments = [];
-    private readonly HashSet<string> _comments = [];
-
     /// <summary>Проверяет принадлежность объектов и задаёт стабильный порядок независимо от выдачи Jira.</summary>
     public async Task<IssueContent> ReadAsync(string id, JsonElement fields, CancellationToken ct)
     {
         List<JiraAttachment> attachments = [];
+        HashSet<string> attachmentIds = [];
         if (fields.TryGetProperty("attachment", out JsonElement files) && files.ValueKind != JsonValueKind.Null)
         {
             foreach (JsonElement file in files.EnumerateArray())
             {
-                string fileId = CheckId(file, id, _attachments);
+                string fileId = CheckId(file, id, attachmentIds);
                 long size = file.GetProperty("size").GetInt64();
                 if (size < 0)
                 {
@@ -32,22 +30,24 @@ internal class IssueContentReader(IHttpApiClient client)
             }
         }
 
-        List<JiraDiscussionItem> comments = await CommentsAsync(id, fields, ct);
+        List<JiraDiscussionItem> comments = await JiraPageChange.ReadAsync(
+            first => CommentsAsync(id, fields, first, ct), logger, ct);
         return new IssueContent(Body(fields, "description"), Author(fields, "creator"), Date(fields, "updated"),
             comments.OrderBy(item => item.Note.Created).ThenBy(item => item.Id, StringComparer.Ordinal).ToList(),
             attachments.OrderBy(file => file.Id, StringComparer.Ordinal).ToList());
     }
 
     /// <summary>Учитывает фактическую длину страниц, включая первую страницу из поиска.</summary>
-    private async Task<List<JiraDiscussionItem>> CommentsAsync(string id, JsonElement fields, CancellationToken ct)
+    private async Task<List<JiraDiscussionItem>> CommentsAsync(string id, JsonElement fields, bool useEmbedded, CancellationToken ct)
     {
         List<JiraDiscussionItem> items = [];
+        HashSet<string> seen = [];
         int? total = null;
         while (true)
         {
             int start = items.Count;
             JsonElement page;
-            if (start == 0 && fields.TryGetProperty("comment", out JsonElement embedded)
+            if (useEmbedded && start == 0 && fields.TryGetProperty("comment", out JsonElement embedded)
                 && embedded.ValueKind == JsonValueKind.Object)
             {
                 page = embedded;
@@ -59,16 +59,11 @@ internal class IssueContentReader(IHttpApiClient client)
                 page = await client.GetAsync<JsonElement>(path, null, ct);
             }
 
-            int count = page.GetProperty("total").GetInt32();
-            total ??= count;
-            if (page.GetProperty("startAt").GetInt32() != start || total != count)
-            {
-                throw SyncFailure.Invalid("Обсуждение изменилось во время загрузки.");
-            }
+            total = JiraPageChange.Check(page, start, total, id, "Обсуждение изменилось во время загрузки.");
 
             foreach (JsonElement row in page.GetProperty("comments").EnumerateArray())
             {
-                string commentId = CheckId(row, id, _comments);
+                string commentId = CheckId(row, id, seen);
                 JiraNote note = Note(row, "body");
                 if (note.Created is null)
                 {
@@ -90,7 +85,7 @@ internal class IssueContentReader(IHttpApiClient client)
         }
     }
 
-    /// <summary>Не допускает повтор одной записи внутри страницы, между страницами или задачами.</summary>
+    /// <summary>Не допускает повтор записи внутри задачи и проверяет владельца.</summary>
     private static string CheckId(JsonElement row, string issueId, HashSet<string> seen)
     {
         string id = Required(row, "id");

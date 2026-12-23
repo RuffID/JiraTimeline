@@ -176,13 +176,14 @@ public class JiraImportTests
     /// <summary>Повтор и пропуск страниц не заменяют уже сохранённые данные.</summary>
     [Theory]
     [InlineData("""{"startAt":1,"total":2,"isLast":true,"values":[]}""")]
-    [InlineData("""{"startAt":0,"total":2,"isLast":false,"values":[]}""")]
+    [InlineData("""{"startAt":0,"total":2,"isLast":false,"values":[]}""", 9)]
     [InlineData("""{"startAt":1,"total":2,"isLast":true,"values":[{"id":"7","key":"XYZ","name":"Дубль"}]}""")]
     [InlineData("""{"startAt":1,"total":2,"isLast":true,"values":[{"id":"8","key":"ABC","name":"Дубль"}]}""")]
-    public async Task RejectsIncompleteProjectCatalog(string lastPage)
+    public async Task RejectsIncompleteProjectCatalog(string lastPage, int requests = 3)
     {
         // Arrange
-        using Replies handler = new(PROFILE, FIRST_PROJECT, lastPage);
+        using Replies handler = new(PROFILE, FIRST_PROJECT, lastPage, FIRST_PROJECT, lastPage,
+            FIRST_PROJECT, lastPage, FIRST_PROJECT, lastPage);
         using HttpClient http = new(handler);
         JiraReader source = Reader(http);
         Report previous = new(source.Site, null, [], [new JiraProject("10", "OLD", "До обновления")]);
@@ -195,6 +196,7 @@ public class JiraImportTests
 
         // Assert
         Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(requests, handler.Paths.Count);
         Assert.Same(previous, store.Saved);
         Assert.Empty(events.Messages);
     }
@@ -227,13 +229,16 @@ public class JiraImportTests
     /// <summary>При разрыве пагинации нельзя публиковать частичные данные или писать об успехе.</summary>
     [Theory]
     [InlineData("""{"startAt":1,"total":2,"worklogs":[]}""")]
-    [InlineData("""{"startAt":0,"total":2,"worklogs":[]}""")]
-    [InlineData("""{"startAt":1,"total":3,"worklogs":[]}""")]
+    [InlineData("""{"startAt":0,"total":2,"worklogs":[]}""", 15)]
+    [InlineData("""{"startAt":1,"total":3,"worklogs":[]}""", 15)]
     [InlineData("""{"startAt":1,"total":2,"worklogs":[{"id":"1","timeSpentSeconds":600}]}""")]
-    public async Task RejectsInconsistentWorklogs(string badPage)
+    public async Task RejectsInconsistentWorklogs(string badPage, int requests = 6)
     {
         // Arrange
-        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", PAGE, badPage);
+        const string shifted = """{"startAt":1,"total":1,"worklogs":[]}""";
+        using Replies handler = new(PROFILE, PROJECTS, USERS, "[]", PAGE, badPage, shifted, shifted, shifted,
+            """{"issues":[],"isLast":true}""", """{"id":"101","key":"ABC-1","fields":{}}""",
+            shifted, shifted, shifted, shifted);
         using HttpClient http = new(handler);
         ReportStoreStub store = new();
         Events events = new();
@@ -244,6 +249,7 @@ public class JiraImportTests
 
         // Assert
         Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(requests, handler.Paths.Count);
         Assert.Null(store.Saved);
         Assert.Empty(events.Messages);
     }

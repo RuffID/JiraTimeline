@@ -10,6 +10,19 @@ public static class SyncFailure
 {
     private static readonly object ReasonKey = new();
     private static readonly object IssueKey = new();
+    private static readonly object UnstableIssueKey = new();
+
+    /// <summary>Отмечает расхождение данных одной задачи, требующее перечитывания всей карточки.</summary>
+    public static void MarkUnstableIssue(InvalidDataException failure)
+    {
+        failure.Data[UnstableIssueKey] = true;
+    }
+
+    /// <summary>Разрешает отложить только нестабильную задачу, исключая ошибки справочников и повреждённые записи.</summary>
+    public static bool CanDefer(InvalidDataException failure)
+    {
+        return failure.Data[UnstableIssueKey] is true;
+    }
 
     /// <summary>Сохраняет тип ошибки данных и помечает постоянный текст проверки как безопасный.</summary>
     public static InvalidDataException Invalid([ConstantExpected] string reason, string? key = null)

@@ -11,7 +11,7 @@ namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает курсор поиска и отдельную пагинацию worklog независимо друг от друга.</summary>
 public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
-    PriorityCache? cache = null, TimeProvider? clock = null) : IJiraSource
+    PriorityCache? cache = null, TimeProvider? clock = null, ILogger<JiraReader>? logger = null) : IJiraSource
 {
     private const string FIELDS = "summary,project,issuetype,status,priority,assignee,created,resolutiondate,statuscategorychangedate,"
         + "description,creator,updated,comment,attachment";
@@ -32,6 +32,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         await AuthenticateAsync(ct);
         cache?.Clear();
 
+        return await JiraPageChange.ReadAsync(_ => ReadProjectPagesAsync(ct), logger, ct);
+    }
+
+    /// <summary>Собирает справочник заново при сдвиге страниц без повторной авторизации.</summary>
+    private async Task<IReadOnlyList<JiraProject>> ReadProjectPagesAsync(CancellationToken ct)
+    {
         List<JiraProject> projects = [];
         HashSet<string> ids = [];
         HashSet<string> keys = new(StringComparer.OrdinalIgnoreCase);
@@ -41,12 +47,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             int start = projects.Count;
             string path = $"project/search?startAt={start}&maxResults=100&orderBy=key";
             JsonElement page = await GetAsync(path, ct);
-            int count = page.GetProperty("total").GetInt32();
-            total ??= count;
-            if (page.GetProperty("startAt").GetInt32() != start || count != total)
-            {
-                throw SyncFailure.Invalid("Состав проектов изменился во время загрузки.");
-            }
+            total = JiraPageChange.Check(page, start, total, null, "Состав проектов изменился во время загрузки.");
 
             foreach (JsonElement row in page.GetProperty("values").EnumerateArray())
             {
@@ -113,16 +114,46 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<Issue> ReadAsync([EnumeratorCancellation] CancellationToken ct)
+    public IAsyncEnumerable<Issue> ReadAsync(CancellationToken ct)
     {
         const string JQL = "created <= now() ORDER BY created ASC, key ASC";
-        HashSet<string> entries = [];
-        IssueContentReader content = new(client);
-        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
-        PriorityPalette palette = new(client, cache);
-        await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
+        return ReadIssuesAsync(JQL, true, ct);
+    }
+
+    /// <summary>Продолжает поиск после исчерпания повторов и один раз перечитывает отложенные задачи по ID.</summary>
+    private async IAsyncEnumerable<Issue> ReadIssuesAsync(string jql, bool full, [EnumeratorCancellation] CancellationToken ct)
+    {
+        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger);
+        List<(string Key, string Id)> deferred = [];
+        string fields = FIELDS;
+        if (full)
         {
-            yield return await ReadSearchIssueAsync(row, entries, content, history, palette, ct);
+            fields += ",worklog";
+        }
+
+        await foreach (JsonElement row in SearchAsync(jql, fields, ct))
+        {
+            Issue issue;
+            try
+            {
+                issue = await batch.ReadAsync(row, full, ct);
+            }
+            catch (InvalidDataException failure) when (SyncFailure.CanDefer(failure))
+            {
+                ct.ThrowIfCancellationRequested();
+                deferred.Add((Required(row, "key"), Required(row, "id")));
+                logger?.LogWarning("Задача {Issue:l} отложена до конца поиска Jira. {Reason:l}",
+                    SyncFailure.Issue(failure), SyncFailure.Reason(failure));
+                continue;
+            }
+
+            yield return issue;
+        }
+
+        foreach ((string key, string id) in deferred)
+        {
+            ct.ThrowIfCancellationRequested();
+            yield return await ReadCurrentAsync(key, id, batch, full, ct);
         }
     }
 
@@ -134,6 +165,13 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             await AuthenticateAsync(ct);
         }
 
+        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger);
+        return await ReadCurrentAsync(key, jiraId, batch, true, ct);
+    }
+
+    /// <summary>При смене ключа проверяет постоянный ID. Для частичной загрузки списания приходят из журнала изменений.</summary>
+    private async Task<Issue> ReadCurrentAsync(string key, string? jiraId, JiraIssueBatch batch, bool full, CancellationToken ct)
+    {
         string issueKey = key;
         try
         {
@@ -149,15 +187,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             }
 
             issueKey = currentKey;
-            JsonElement fields = row.GetProperty("fields");
-            PriorityPalette palette = new(client, cache);
-            string? color = await palette.FindAsync(fields, ct);
-            List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct);
-            IssueContent content = await new IssueContentReader(client).ReadAsync(id, fields, ct);
-
-            Issue issue = ParseIssue(currentKey, fields, logs, color);
-            StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
-            return issue with { JiraId = id, Content = content, History = await history.ReadAsync(id, issue, ct) };
+            return await batch.ReadAsync(row, full, ct, fromSearch: false);
         }
         catch (Exception failure) when (!ct.IsCancellationRequested)
         {
@@ -179,53 +209,19 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         int minutes = Math.Max(1, (int)Math.Ceiling(elapsed.TotalMinutes));
         string jql = FormattableString.Invariant($"updated >= \"-{minutes}m\" AND created <= now() ORDER BY updated ASC, key ASC");
         List<Issue> issues = [];
-        IssueContentReader content = new(client);
-        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
-        PriorityPalette palette = new(client, cache);
-        await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
+        await foreach (Issue issue in ReadIssuesAsync(jql, false, ct))
         {
-            issues.Add(await ReadSearchIssueAsync(row, null, content, history, palette, ct));
+            issues.Add(issue);
         }
 
         WorklogChanges reader = new(client);
         return await reader.ReadAsync(since, issues, ct);
     }
 
-    /// <summary>Привязывает ошибку к строке поиска. При частичной загрузке списания читаются отдельно.</summary>
-    private async Task<Issue> ReadSearchIssueAsync(JsonElement row, HashSet<string>? seen, IssueContentReader content,
-        StatusHistoryReader history, PriorityPalette palette, CancellationToken ct)
-    {
-        string key = Required(row, "key");
-        string id = Required(row, "id");
-        try
-        {
-            JsonElement fields = row.GetProperty("fields");
-            List<TimeEntry> logs = [];
-            if (seen is not null)
-            {
-                logs = await ReadEntriesAsync(id, fields, seen, ct);
-            }
-
-            string? color = await palette.FindAsync(fields, ct);
-            Issue issue = ParseIssue(key, fields, logs, color);
-            return issue with
-            {
-                JiraId = id,
-                Content = await content.ReadAsync(id, fields, ct),
-                History = await history.ReadAsync(id, issue, ct)
-            };
-        }
-        catch (Exception failure) when (!ct.IsCancellationRequested)
-        {
-            SyncFailure.SetIssue(failure, key, id);
-            throw;
-        }
-    }
-
     /// <inheritdoc />
     public Task<List<TimeEntry>> EntriesAsync(string issueId, CancellationToken ct)
     {
-        return ReadEntriesAsync(issueId, default, [], ct);
+        return new WorklogReader(client, logger).ReadAsync(issueId, default, ct);
     }
 
     /// <summary>Обходит выдачу Jira по курсору и отбрасывает неполный или нестабильный результат.</summary>
@@ -288,64 +284,6 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         }
     }
 
-    /// <summary>Использует вложенную первую страницу и догружает только недостающие записи.</summary>
-    private async Task<List<TimeEntry>> ReadEntriesAsync(
-        string issueId, JsonElement fields, HashSet<string> seen, CancellationToken ct)
-    {
-        List<TimeEntry> entries = [];
-        int? total = null;
-
-        while (true)
-        {
-            JsonElement page;
-            if (entries.Count == 0 && fields.ValueKind == JsonValueKind.Object
-                && fields.TryGetProperty("worklog", out JsonElement embedded)
-                && embedded.ValueKind == JsonValueKind.Object)
-            {
-                page = embedded;
-            }
-            else
-            {
-                string resource = $"issue/{Uri.EscapeDataString(issueId)}/worklog?startAt={entries.Count}&maxResults=100";
-                page = await GetAsync(resource, ct);
-            }
-
-            int count = page.GetProperty("total").GetInt32();
-            total ??= count;
-            int start = entries.Count;
-            if (page.GetProperty("startAt").GetInt32() != start || total != count)
-            {
-                throw SyncFailure.Invalid("Набор списаний изменился во время загрузки.");
-            }
-
-            foreach (JsonElement log in page.GetProperty("worklogs").EnumerateArray())
-            {
-                if (log.TryGetProperty("issueId", out JsonElement owner) && owner.GetString() != issueId)
-                {
-                    throw SyncFailure.Invalid("Списание принадлежит другой задаче.");
-                }
-
-                string id = Required(log, "id");
-                if (!seen.Add(id))
-                {
-                    throw SyncFailure.Invalid("Повторное списание.");
-                }
-
-                entries.Add(ParseEntry(log, id));
-            }
-
-            if (entries.Count == total)
-            {
-                return entries;
-            }
-
-            if (entries.Count == start || entries.Count > total)
-            {
-                throw SyncFailure.Invalid("Неполная страница списаний.");
-            }
-        }
-    }
-
     /// <summary>Проверяет одинаковый контракт списания при полной и частичной загрузке.</summary>
     internal static TimeEntry ParseEntry(JsonElement log, string id)
     {
@@ -362,7 +300,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <summary>Определяет завершение по категории Jira. У открытой задачи может остаться старая дата решения.</summary>
-    private static Issue ParseIssue(string key, JsonElement fields, List<TimeEntry> entries, string? priorityColor)
+    internal static Issue ParseIssue(string key, JsonElement fields, List<TimeEntry> entries, string? priorityColor)
     {
         JsonElement status = fields.GetProperty("status");
         JsonElement category = status.GetProperty("statusCategory");

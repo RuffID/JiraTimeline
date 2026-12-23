@@ -38,6 +38,26 @@ public class IssueContentImportTests
         """;
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
+    /// <summary>После изменения числа комментариев начинает с нуля и не оставляет текст первой попытки.</summary>
+    [Fact]
+    public async Task RestartsDiscussionWithoutReusingEmbeddedComments()
+    {
+        // Arrange
+        const string changed = """{"startAt":1,"total":3,"comments":[]}""";
+        const string fresh = """
+            {"startAt":0,"total":1,"comments":[{"id":"21","created":"2026-03-01T10:00:00Z","body":"fresh"}]}
+            """;
+        await using PageServices setup = new(transport: Transport(PAGE, changed, fresh, ImageClient.NO_CHANGES));
+
+        // Act
+        Issue issue = await ReadOneAsync(setup);
+
+        // Assert
+        Assert.Equal("fresh", Assert.Single(issue.Content!.Comments).Note.Body!.Text);
+        Assert.Equal(4, setup.Transport.Paths.Count);
+        Assert.EndsWith("issue/101/comment?startAt=0&maxResults=100&orderBy=created", setup.Transport.Paths[2]);
+    }
+
     /// <summary>Сохраняет ADF без потери разметки, пустые поля и одноимённые вложения по ID.</summary>
     [Fact]
     public async Task ReadsPrivateHistoryAndAllFileTypesWithoutDownloads()
@@ -217,15 +237,19 @@ public class IssueContentImportTests
 
     /// <summary>Не допускает частичной публикации при ошибке после получения первой страницы.</summary>
     [Theory]
-    [InlineData("""{"startAt":0,"total":2,"comments":[]}""")]
-    [InlineData("""{"startAt":1,"total":3,"comments":[]}""")]
-    [InlineData("""{"startAt":1,"total":2,"comments":[]}""")]
-    [InlineData("""{"startAt":1,"total":2,"comments":[{"id":"21","created":"2026-03-01T00:00:00Z"}]}""")]
-    [InlineData("""{"startAt":1,"total":2,"comments":[{"id":"22","issueId":"99"}]}""")]
-    public async Task RejectsBrokenHistory(string second)
+    [InlineData("""{"startAt":0,"total":2,"comments":[]}""", 14)]
+    [InlineData("""{"startAt":1,"total":3,"comments":[]}""", 14)]
+    [InlineData("""{"startAt":1,"total":2,"comments":[]}""", 6)]
+    [InlineData("""{"startAt":1,"total":2,"comments":[{"id":"21","created":"2026-03-01T00:00:00Z"}]}""", 6)]
+    [InlineData("""{"startAt":1,"total":2,"comments":[{"id":"22","issueId":"99"}]}""", 6)]
+    public async Task RejectsBrokenHistory(string second, int requests)
     {
         // Arrange
-        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE, PAGE, second));
+        const string shifted = """{"startAt":1,"total":1,"comments":[]}""";
+        using JsonDocument document = JsonDocument.Parse(PAGE);
+        string current = document.RootElement.GetProperty("issues")[0].GetRawText();
+        await using PageServices setup = new(transport: Transport(PAGE, SECOND, ImageClient.NO_CHANGES, PROFILE,
+            PAGE, second, shifted, shifted, shifted, current, second, shifted, shifted, shifted));
         Seed(setup, await ReadOneAsync(setup));
         ImportBatch? previous = setup.Reports.Batch;
 
@@ -234,6 +258,7 @@ public class IssueContentImportTests
 
         // Assert
         Assert.IsType<InvalidDataException>(error);
+        Assert.Equal(requests, setup.Transport.Paths.Count);
         Assert.Same(previous, setup.Reports.Batch);
         Assert.Null(setup.Queue.Current().CheckedAt);
     }

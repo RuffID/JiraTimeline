@@ -34,6 +34,7 @@ internal static class IssueMerge
             }
         }
 
+        List<Issue> deferred = [];
         foreach (Issue issue in pending.Values)
         {
             try
@@ -41,11 +42,22 @@ internal static class IssueMerge
                 List<TimeEntry> logs = await source.EntriesAsync(issue.JiraId!, ct);
                 result.Add(issue with { Entries = logs });
             }
+            catch (InvalidDataException failure) when (SyncFailure.CanDefer(failure))
+            {
+                ct.ThrowIfCancellationRequested();
+                deferred.Add(issue);
+            }
             catch (Exception failure) when (!ct.IsCancellationRequested)
             {
                 SyncFailure.SetIssue(failure, issue.Key, issue.JiraId);
                 throw;
             }
+        }
+
+        foreach (Issue issue in deferred)
+        {
+            ct.ThrowIfCancellationRequested();
+            result.Add(await source.ReadIssueAsync(issue.Key, issue.JiraId, ct));
         }
 
         return (result, originals);
