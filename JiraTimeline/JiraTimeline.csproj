@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <ContainerBuildContext>..</ContainerBuildContext>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;artifacts\**;Config\**;Logs\**;Backups\**;keys-*\**</DefaultItemExcludes>
     <TypeScriptTarget>ES2022</TypeScriptTarget>
     <TypeScriptSourceMap>false</TypeScriptSourceMap>
@@ -17,6 +19,7 @@
     <PackageReference Include="ClosedXML" Version="0.105.1" />
     <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.23.0" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Config\**\*" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />

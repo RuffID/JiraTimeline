@@ -11,5 +11,9 @@
 **/Config/config.json
 **/wwwroot/dist/
 *.user
+**/Properties/PublishProfiles/*.pubxml
+*.publishsettings
+**/Config/config.*.json
+!**/Config/config.example.json
 *.suo
 .env
