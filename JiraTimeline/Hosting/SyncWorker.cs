@@ -1,6 +1,7 @@
 using System.Net;
 using HttpClientLibrary.Exceptions;
 using JiraTimeline.Application;
+using JiraTimeline.Application.Models;
 
 namespace JiraTimeline.Hosting;
 
@@ -30,17 +31,35 @@ public class SyncWorker(SyncQueue queue, IServiceScopeFactory scopes, ILogger<Sy
             }
             catch (HttpRequestFailedException failure)
             {
-                logger.LogWarning("Jira отклонила запрос. Код {Code}", (int)failure.StatusCode);
+                SyncState state = queue.Current();
+                logger.LogWarning("Jira отклонила запрос. Код {Code}. Режим {Mode:l}, задача {Issue:l}, обработано задач {Count}",
+                    (int)failure.StatusCode, Mode(state), SyncFailure.Issue(failure), state.Count);
                 error = Describe(failure.StatusCode);
             }
             catch (Exception failure)
             {
-                logger.LogError("Синхронизация прервана. Тип ошибки {Kind}", failure.GetType().Name);
+                SyncState state = queue.Current();
+                logger.LogError("Синхронизация прервана. Режим {Mode:l}, задача {Issue:l}, обработано задач {Count}. {Kind:l}: {Reason:l}",
+                    Mode(state), SyncFailure.Issue(failure), state.Count, failure.GetType().Name, SyncFailure.Reason(failure));
                 error = "Не удалось обновить отчёт. Проверьте подключение и журнал сервера.";
             }
 
             queue.Complete(error);
         }
+    }
+
+    /// <summary>Показывает фактический режим после проверки последней успешной синхронизации.</summary>
+    private static string Mode(SyncState state)
+    {
+        return state switch
+        {
+            { Restoring: true } => "восстановление",
+            { RefreshingIssue: true } => "обновление задачи",
+            { ProjectsOnly: true } => "справочник проектов",
+            { Incremental: true } => "частичный",
+            { Full: true } => "полный",
+            _ => "подготовка"
+        };
     }
 
     /// <summary>Не передаёт фрагменты ответа Jira в интерфейс.</summary>

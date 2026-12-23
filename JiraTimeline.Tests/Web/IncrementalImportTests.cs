@@ -201,6 +201,28 @@ public class IncrementalImportTests
         Assert.Empty(setup.Reports.Saved!.Issues);
     }
 
+    /// <summary>Ошибка изменённого списания сохраняет ID задачи без раскрытия комментария.</summary>
+    [Fact]
+    public async Task IdentifiesInvalidWorklogInChanges()
+    {
+        // Arrange
+        const string changed = """{"values":[{"worklogId":11}],"lastPage":true}""";
+        string page = "[" + LOG.Replace("120", "0") + "]";
+        await using PageServices setup = new(transport: Transport(new([PROFILE, EMPTY, changed, NO_LOGS, page])));
+        Seed(setup, []);
+        ImportBatch? original = setup.Reports.Batch;
+
+        // Act
+        InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(
+            () => setup.Services.GetRequiredService<SyncService>().RunAsync(_ct));
+
+        // Assert
+        Assert.True(setup.Queue.Current().Incremental);
+        Assert.Equal("ID 1", SyncFailure.Issue(failure));
+        Assert.Equal("Некорректная длительность списания.", SyncFailure.Reason(failure));
+        Assert.Same(original, setup.Reports.Batch);
+    }
+
     /// <summary>Неполный ответ или зацикливание пагинации оставляют прежнюю границу синхронизации.</summary>
     [Theory]
     [InlineData("""{"values":[],"lastPage":false,"until":1}""")]

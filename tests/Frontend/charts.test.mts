@@ -106,9 +106,13 @@ test("графики используют все страницы, сохран�
             tasks: 52, users: 1, entries: 51 }
     };
     setReport(report);
+    const note = field("status-note");
+    const tableNote = "В таблице и фильтре используется последний статус задачи из Jira.";
+    assert.equal(note.textContent, tableNote);
     field("forward").onclick();
     assert.equal(field("page").textContent, "51–52 из 52");
     field("charts").onclick();
+    assert.equal(note.textContent, "Для графиков задачи фильтруются по последнему статусу из Jira.");
     const pane = field("content");
     assert.equal(field("charts").attributes.get("aria-pressed"), "true");
     assert.equal(field("bars").attributes.get("aria-pressed"), "true");
@@ -127,6 +131,7 @@ test("графики используют все страницы, сохран�
     assert.equal(field("discuss").dataset.issue, "Q-1");
     field("drawer").close();
     field("table").onclick();
+    assert.equal(note.textContent, tableNote);
     assert.equal(field("page").textContent, "51–52 из 52");
     assert.equal(field("paging").hidden, false);
     assert.equal(field("sorting").hidden, false);
@@ -174,6 +179,15 @@ test("графики используют все страницы, сохран�
     assert.equal(field("hours").textContent, "50 мин");
     setReport({ ...report, version: "v2", issues: [issue("Q-1", 1)] });
     assert.match(pane.textContent, /1 с/);
+    field("board").onclick();
+    const filterNote = "Фильтр учитывает последний статус задачи из Jira.";
+    assert.equal(note.textContent, filterNote);
+    pane.onclick({ target: pane.querySelectorAll("[data-drill]")[0] });
+    assert.equal(note.textContent, "Цвет линии показывает, как менялся статус задачи. " + filterNote);
+    field("return").onclick();
+    assert.equal(note.textContent, filterNote);
+    field("table").onclick();
+    assert.equal(note.textContent, filterNote);
     field("board").onclick();
     assert.equal(field("fit-group").hidden, false);
     assert.equal(field("chart-types").hidden, true);

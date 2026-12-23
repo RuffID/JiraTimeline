@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HttpClientLibrary.Abstractions;
+using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using static JiraTimeline.Infrastructure.Jira.JiraReader;
 
@@ -23,7 +24,7 @@ internal class IssueContentReader(IHttpApiClient client)
                 long size = file.GetProperty("size").GetInt64();
                 if (size < 0)
                 {
-                    throw new InvalidDataException("Некорректный размер вложения Jira.");
+                    throw SyncFailure.Invalid("Некорректный размер вложения Jira.");
                 }
 
                 attachments.Add(new JiraAttachment(fileId, Required(file, "filename"), size, Optional(file, "mimeType"),
@@ -62,7 +63,7 @@ internal class IssueContentReader(IHttpApiClient client)
             total ??= count;
             if (page.GetProperty("startAt").GetInt32() != start || total != count)
             {
-                throw new InvalidDataException("Обсуждение изменилось во время загрузки.");
+                throw SyncFailure.Invalid("Обсуждение изменилось во время загрузки.");
             }
 
             foreach (JsonElement row in page.GetProperty("comments").EnumerateArray())
@@ -71,7 +72,7 @@ internal class IssueContentReader(IHttpApiClient client)
                 JiraNote note = Note(row, "body");
                 if (note.Created is null)
                 {
-                    throw new InvalidDataException("Отсутствует дата комментария Jira.");
+                    throw SyncFailure.Invalid("Отсутствует дата комментария Jira.");
                 }
 
                 items.Add(new JiraDiscussionItem(commentId, Author(row, "author"), note));
@@ -84,7 +85,7 @@ internal class IssueContentReader(IHttpApiClient client)
 
             if (items.Count == start || items.Count > total)
             {
-                throw new InvalidDataException("Неполная страница обсуждения Jira.");
+                throw SyncFailure.Invalid("Неполная страница обсуждения Jira.");
             }
         }
     }
@@ -95,7 +96,7 @@ internal class IssueContentReader(IHttpApiClient client)
         string id = Required(row, "id");
         if (!seen.Add(id) || row.TryGetProperty("issueId", out JsonElement owner) && owner.GetString() != issueId)
         {
-            throw new InvalidDataException("Повтор записи Jira или неверная привязка к задаче.");
+            throw SyncFailure.Invalid("Повтор записи Jira или неверная привязка к задаче.");
         }
 
         return id;
@@ -130,7 +131,7 @@ internal class IssueContentReader(IHttpApiClient client)
 
         if (value.ValueKind is not (JsonValueKind.Object or JsonValueKind.String))
         {
-            throw new InvalidDataException("Неизвестный формат текста Jira.");
+            throw SyncFailure.Invalid("Неизвестный формат текста Jira.");
         }
 
         return new JiraBody(value.Clone(), WorklogText.Read(row, field) ?? "");

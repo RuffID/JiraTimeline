@@ -137,6 +137,13 @@ function render(resetPage = false) {
     el("paging").hidden = charts;
     el("return").hidden = !drill;
     el("legend").hidden = !board || projects;
+    const filterNote = "Фильтр учитывает последний статус задачи из Jira.";
+    const notes = {
+        board: projects ? filterNote : "Цвет линии показывает, как менялся статус задачи. " + filterNote,
+        table: projects ? filterNote : "В таблице и фильтре используется последний статус задачи из Jira.",
+        charts: "Для графиков задачи фильтруются по последнему статусу из Jira."
+    };
+    el("status-note").textContent = notes[view];
     el("fit-group").hidden = !board;
     el("fit").setAttribute("aria-pressed", String(fit));
     el("fit-icon").setAttribute("href", fit ? "#i-check" : "#i-expand");

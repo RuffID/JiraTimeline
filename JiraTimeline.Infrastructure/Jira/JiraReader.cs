@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -44,7 +45,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             total ??= count;
             if (page.GetProperty("startAt").GetInt32() != start || count != total)
             {
-                throw new InvalidDataException("Состав проектов изменился во время загрузки.");
+                throw SyncFailure.Invalid("Состав проектов изменился во время загрузки.");
             }
 
             foreach (JsonElement row in page.GetProperty("values").EnumerateArray())
@@ -52,7 +53,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
                 JiraProject project = new(Required(row, "id"), Required(row, "key"), Required(row, "name"));
                 if (!ids.Add(project.Id) || !keys.Add(project.Key))
                 {
-                    throw new InvalidDataException("Повтор проекта в справочнике Jira.");
+                    throw SyncFailure.Invalid("Повтор проекта в справочнике Jira.");
                 }
 
                 projects.Add(project);
@@ -66,7 +67,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
             if (last || projects.Count >= total || projects.Count == start)
             {
-                throw new InvalidDataException("Неполный справочник проектов Jira.");
+                throw SyncFailure.Invalid("Неполный справочник проектов Jira.");
             }
         }
     }
@@ -86,7 +87,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             {
                 if (users.Count == 0)
                 {
-                    throw new InvalidDataException("Jira вернула пустой справочник пользователей.");
+                    throw SyncFailure.Invalid("Jira вернула пустой справочник пользователей.");
                 }
 
                 return users;
@@ -97,7 +98,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
                 string id = Required(row, "accountId");
                 if (!ids.Add(id))
                 {
-                    throw new InvalidDataException("Повтор пользователя в справочнике Jira.");
+                    throw SyncFailure.Invalid("Повтор пользователя в справочнике Jira.");
                 }
 
                 bool? active = null;
@@ -121,18 +122,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
         {
-            string key = Required(row, "key");
-            JsonElement fields = row.GetProperty("fields");
-            string id = Required(row, "id");
-            List<TimeEntry> logs = await ReadEntriesAsync(id, fields, entries, ct);
-            string? color = await palette.FindAsync(fields, ct);
-            Issue issue = ParseIssue(key, fields, logs, color);
-            yield return issue with
-            {
-                JiraId = id,
-                Content = await content.ReadAsync(id, fields, ct),
-                History = await history.ReadAsync(id, issue, ct)
-            };
+            yield return await ReadSearchIssueAsync(row, entries, content, history, palette, ct);
         }
     }
 
@@ -144,27 +134,36 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             await AuthenticateAsync(ct);
         }
 
-        string target = Uri.EscapeDataString(jiraId ?? key);
-        JsonElement row = await GetAsync($"issue/{target}?fields={FIELDS}", ct);
-        string id = Required(row, "id");
-        string currentKey = Required(row, "key");
-        bool differentId = jiraId is not null && id != jiraId;
-        bool differentLegacyKey = jiraId is null && currentKey != key;
-        if (differentId || differentLegacyKey)
+        string issueKey = key;
+        try
         {
-            throw new InvalidDataException("Jira вернула другую задачу.");
+            string target = Uri.EscapeDataString(jiraId ?? key);
+            JsonElement row = await GetAsync($"issue/{target}?fields={FIELDS}", ct);
+            string id = Required(row, "id");
+            string currentKey = Required(row, "key");
+            bool differentId = jiraId is not null && id != jiraId;
+            bool differentLegacyKey = jiraId is null && currentKey != key;
+            if (differentId || differentLegacyKey)
+            {
+                throw SyncFailure.Invalid("Jira вернула другую задачу.");
+            }
+
+            issueKey = currentKey;
+            JsonElement fields = row.GetProperty("fields");
+            PriorityPalette palette = new(client, cache);
+            string? color = await palette.FindAsync(fields, ct);
+            List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct);
+            IssueContent content = await new IssueContentReader(client).ReadAsync(id, fields, ct);
+
+            Issue issue = ParseIssue(currentKey, fields, logs, color);
+            StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
+            return issue with { JiraId = id, Content = content, History = await history.ReadAsync(id, issue, ct) };
         }
-
-        JsonElement fields = row.GetProperty("fields");
-
-        PriorityPalette palette = new(client, cache);
-        string? color = await palette.FindAsync(fields, ct);
-        List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct);
-        IssueContent content = await new IssueContentReader(client).ReadAsync(id, fields, ct);
-
-        Issue issue = ParseIssue(currentKey, fields, logs, color);
-        StatusHistoryReader history = new(client, clock ?? TimeProvider.System);
-        return issue with { JiraId = id, Content = content, History = await history.ReadAsync(id, issue, ct) };
+        catch (Exception failure) when (!ct.IsCancellationRequested)
+        {
+            SyncFailure.SetIssue(failure, issueKey, jiraId);
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -185,20 +184,42 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
         {
-            string id = Required(row, "id");
-            JsonElement fields = row.GetProperty("fields");
-            string? color = await palette.FindAsync(fields, ct);
-            Issue issue = ParseIssue(Required(row, "key"), fields, [], color);
-            issues.Add(issue with
-            {
-                JiraId = id,
-                Content = await content.ReadAsync(id, fields, ct),
-                History = await history.ReadAsync(id, issue, ct)
-            });
+            issues.Add(await ReadSearchIssueAsync(row, null, content, history, palette, ct));
         }
 
         WorklogChanges reader = new(client);
         return await reader.ReadAsync(since, issues, ct);
+    }
+
+    /// <summary>Привязывает ошибку к строке поиска. При частичной загрузке списания читаются отдельно.</summary>
+    private async Task<Issue> ReadSearchIssueAsync(JsonElement row, HashSet<string>? seen, IssueContentReader content,
+        StatusHistoryReader history, PriorityPalette palette, CancellationToken ct)
+    {
+        string key = Required(row, "key");
+        string id = Required(row, "id");
+        try
+        {
+            JsonElement fields = row.GetProperty("fields");
+            List<TimeEntry> logs = [];
+            if (seen is not null)
+            {
+                logs = await ReadEntriesAsync(id, fields, seen, ct);
+            }
+
+            string? color = await palette.FindAsync(fields, ct);
+            Issue issue = ParseIssue(key, fields, logs, color);
+            return issue with
+            {
+                JiraId = id,
+                Content = await content.ReadAsync(id, fields, ct),
+                History = await history.ReadAsync(id, issue, ct)
+            };
+        }
+        catch (Exception failure) when (!ct.IsCancellationRequested)
+        {
+            SyncFailure.SetIssue(failure, key, id);
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -222,10 +243,26 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             JsonElement page = await GetAsync(path, ct);
             foreach (JsonElement row in page.GetProperty("issues").EnumerateArray())
             {
-                string key = Required(row, "key");
-                if (!issues.Add(key) || !ids.Add(Required(row, "id")))
+                string? key = null;
+                string? id = null;
+                try
                 {
-                    throw new InvalidDataException("Повтор задачи в выдаче Jira.");
+                    key = Optional(row, "key");
+                    id = Required(row, "id");
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        throw SyncFailure.MissingField("key");
+                    }
+
+                    if (!issues.Add(key) || !ids.Add(id))
+                    {
+                        throw SyncFailure.Invalid("Повтор задачи в выдаче Jira.");
+                    }
+                }
+                catch (Exception failure) when (!ct.IsCancellationRequested)
+                {
+                    SyncFailure.SetIssue(failure, key, id);
+                    throw;
                 }
 
                 yield return row;
@@ -236,7 +273,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             {
                 if (page.TryGetProperty("isLast", out JsonElement last) && !last.GetBoolean())
                 {
-                    throw new InvalidDataException("Нет курсора следующей страницы Jira.");
+                    throw SyncFailure.Invalid("Нет курсора следующей страницы Jira.");
                 }
 
                 yield break;
@@ -244,7 +281,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
             if (!cursors.Add(token))
             {
-                throw new InvalidDataException("Повтор курсора Jira.");
+                throw SyncFailure.Invalid("Повтор курсора Jira.");
             }
 
             path = search + "&nextPageToken=" + Uri.EscapeDataString(token);
@@ -278,20 +315,20 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             int start = entries.Count;
             if (page.GetProperty("startAt").GetInt32() != start || total != count)
             {
-                throw new InvalidDataException("Набор списаний изменился во время загрузки.");
+                throw SyncFailure.Invalid("Набор списаний изменился во время загрузки.");
             }
 
             foreach (JsonElement log in page.GetProperty("worklogs").EnumerateArray())
             {
                 if (log.TryGetProperty("issueId", out JsonElement owner) && owner.GetString() != issueId)
                 {
-                    throw new InvalidDataException("Списание принадлежит другой задаче.");
+                    throw SyncFailure.Invalid("Списание принадлежит другой задаче.");
                 }
 
                 string id = Required(log, "id");
                 if (!seen.Add(id))
                 {
-                    throw new InvalidDataException("Повторное списание.");
+                    throw SyncFailure.Invalid("Повторное списание.");
                 }
 
                 entries.Add(ParseEntry(log, id));
@@ -304,7 +341,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
             if (entries.Count == start || entries.Count > total)
             {
-                throw new InvalidDataException("Неполная страница списаний.");
+                throw SyncFailure.Invalid("Неполная страница списаний.");
             }
         }
     }
@@ -315,7 +352,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         int seconds = log.GetProperty("timeSpentSeconds").GetInt32();
         if (seconds <= 0)
         {
-            throw new InvalidDataException("Некорректная длительность списания.");
+            throw SyncFailure.Invalid("Некорректная длительность списания.");
         }
 
         JsonElement author = log.GetProperty("author");
@@ -341,12 +378,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         }
         else if (categoryKey is not ("new" or "indeterminate"))
         {
-            throw new InvalidDataException("Неизвестная категория статуса задачи.");
+            throw SyncFailure.Invalid("Неизвестная категория статуса задачи.");
         }
 
         if (resolved < created)
         {
-            throw new InvalidDataException("Задача завершилась раньше создания.");
+            throw SyncFailure.Invalid("Задача завершилась раньше создания.");
         }
 
         string assignee = "Без исполнителя";
@@ -422,12 +459,12 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <summary>Не допускает незаметной потери данных при изменении контракта Jira.</summary>
-    internal static string Required(JsonElement obj, string name)
+    internal static string Required(JsonElement obj, [ConstantExpected] string name)
     {
         string? value = Optional(obj, name);
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new InvalidDataException($"Нет обязательного поля Jira {name}.");
+            throw SyncFailure.MissingField(name);
         }
 
         return value;

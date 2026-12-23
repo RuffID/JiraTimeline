@@ -18,7 +18,7 @@ internal static class IssueMerge
         List<Issue> originals = [];
         foreach (Issue saved in existing)
         {
-            string id = saved.JiraId ?? throw new InvalidDataException("Нет постоянного ID задачи.");
+            string id = saved.JiraId ?? throw SyncFailure.Invalid("Нет постоянного ID задачи.", saved.Key);
             pending.Remove(id, out Issue? header);
             List<TimeEntry> logs = saved.Entries.Where(entry => !changedIds.Contains(entry.Id)).ToList();
             if (changes.Worklogs.TryGetValue(id, out List<TimeEntry>? updated))
@@ -36,8 +36,16 @@ internal static class IssueMerge
 
         foreach (Issue issue in pending.Values)
         {
-            List<TimeEntry> logs = await source.EntriesAsync(issue.JiraId!, ct);
-            result.Add(issue with { Entries = logs });
+            try
+            {
+                List<TimeEntry> logs = await source.EntriesAsync(issue.JiraId!, ct);
+                result.Add(issue with { Entries = logs });
+            }
+            catch (Exception failure) when (!ct.IsCancellationRequested)
+            {
+                SyncFailure.SetIssue(failure, issue.Key, issue.JiraId);
+                throw;
+            }
         }
 
         return (result, originals);

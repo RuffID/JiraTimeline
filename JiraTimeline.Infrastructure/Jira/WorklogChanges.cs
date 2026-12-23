@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using HttpClientLibrary.Abstractions;
+using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 
 namespace JiraTimeline.Infrastructure.Jira;
@@ -31,7 +32,7 @@ internal class WorklogChanges(IHttpApiClient client)
                 string? id = row.GetProperty("id").GetString();
                 if (string.IsNullOrWhiteSpace(parent) || string.IsNullOrWhiteSpace(id) || !expected.Remove(id))
                 {
-                    throw new InvalidDataException("Некорректный ответ списка изменений Jira.");
+                    throw SyncFailure.Invalid("Некорректный ответ списка изменений Jira.");
                 }
 
                 if (!logs.TryGetValue(parent, out List<TimeEntry>? entries))
@@ -40,12 +41,21 @@ internal class WorklogChanges(IHttpApiClient client)
                     logs.Add(parent, entries);
                 }
 
-                entries.Add(JiraReader.ParseEntry(row, id));
+                try
+                {
+                    entries.Add(JiraReader.ParseEntry(row, id));
+                }
+                catch (Exception failure) when (!ct.IsCancellationRequested)
+                {
+                    Issue? issue = issues.Find(item => item.JiraId == parent);
+                    SyncFailure.SetIssue(failure, issue?.Key, parent);
+                    throw;
+                }
             }
 
             if (expected.Count != 0)
             {
-                throw new InvalidDataException("Jira вернула неполный набор изменённых списаний.");
+                throw SyncFailure.Invalid("Jira вернула неполный набор изменённых списаний.");
             }
         }
 
@@ -66,7 +76,7 @@ internal class WorklogChanges(IHttpApiClient client)
                 long id = item.GetProperty("worklogId").GetInt64();
                 if (id <= 0)
                 {
-                    throw new InvalidDataException("Нет ID изменённого списания.");
+                    throw SyncFailure.Invalid("Нет ID изменённого списания.");
                 }
 
                 ids.Add(id);
@@ -80,7 +90,7 @@ internal class WorklogChanges(IHttpApiClient client)
             long next = page.GetProperty("until").GetInt64();
             if (next <= since)
             {
-                throw new InvalidDataException("Курсор изменений списаний не продвинулся.");
+                throw SyncFailure.Invalid("Курсор изменений списаний не продвинулся.");
             }
 
             since = next;

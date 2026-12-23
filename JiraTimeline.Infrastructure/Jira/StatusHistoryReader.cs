@@ -1,5 +1,6 @@
 using System.Text.Json;
 using HttpClientLibrary.Abstractions;
+using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using static JiraTimeline.Infrastructure.Jira.JiraReader;
 
@@ -25,7 +26,7 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
             total ??= count;
             if (page.GetProperty("startAt").GetInt32() != start || count != total)
             {
-                throw new InvalidDataException("Журнал Jira изменился во время загрузки.");
+                throw SyncFailure.Invalid("Журнал Jira изменился во время загрузки.");
             }
 
             foreach (JsonElement entry in page.GetProperty("values").EnumerateArray())
@@ -33,7 +34,7 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
                 string changeId = Required(entry, "id");
                 if (!seen.Add(changeId))
                 {
-                    throw new InvalidDataException("Повтор записи журнала Jira.");
+                    throw SyncFailure.Invalid("Повтор записи журнала Jira.");
                 }
 
                 await ReadChangesAsync(entry, changeId, issue, changes, ct);
@@ -47,14 +48,14 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
 
             if (last || seen.Count == start || seen.Count >= total)
             {
-                throw new InvalidDataException("Неполный журнал Jira.");
+                throw SyncFailure.Invalid("Неполный журнал Jira.");
             }
         }
 
         if (changes.Count > 0 && changes[^1].To.Id is string latest
             && issue.StatusId is not null && latest != issue.StatusId)
         {
-            throw new InvalidDataException("Текущий статус не совпадает с журналом Jira.");
+            throw SyncFailure.Invalid("Текущий статус не совпадает с журналом Jira.");
         }
 
         return new StatusHistory(clock.GetUtcNow(), changes);
@@ -79,13 +80,13 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
             bool hasZone = timestamp.EndsWith('Z') || compactOffset || colonOffset;
             if (!timestamp.Contains('T') || !hasZone)
             {
-                throw new InvalidDataException("Нет времени или часового пояса перехода Jira.");
+                throw SyncFailure.Invalid("Нет времени или часового пояса перехода Jira.");
             }
 
             DateTimeOffset at = ParseDate(timestamp);
             if (at < issue.Created || changes.Count > 0 && at < changes[^1].At)
             {
-                throw new InvalidDataException("Неверная дата перехода Jira.");
+                throw SyncFailure.Invalid("Неверная дата перехода Jira.");
             }
 
             StatusValue from = await ResolveAsync(item, "from", issue, ct);

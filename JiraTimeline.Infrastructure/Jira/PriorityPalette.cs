@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using HttpClientLibrary.Abstractions;
 using HttpClientLibrary.Exceptions;
+using JiraTimeline.Application;
 
 namespace JiraTimeline.Infrastructure.Jira;
 
@@ -56,12 +57,12 @@ public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
             JsonElement page = await client.GetAsync<JsonElement>($"priority/search?startAt={offset}&maxResults=100", null, ct);
             if (page.GetProperty("startAt").GetInt32() != offset)
             {
-                throw new InvalidDataException("Смещение страницы приоритетов Jira изменилось.");
+                throw SyncFailure.Invalid("Смещение страницы приоритетов Jira изменилось.");
             }
 
             foreach (JsonElement priority in page.GetProperty("values").EnumerateArray())
             {
-                string id = priority.GetProperty("id").GetString() ?? throw new InvalidDataException("Нет id приоритета.");
+                string id = priority.GetProperty("id").GetString() ?? throw SyncFailure.Invalid("Нет id приоритета.");
                 colors.Add(id, Color(priority));
             }
 
@@ -71,7 +72,7 @@ public class PriorityPalette(IHttpApiClient client, PriorityCache? cache = null)
             }
             if (offset == colors.Count)
             {
-                throw new InvalidDataException("Пустая промежуточная страница приоритетов Jira.");
+                throw SyncFailure.Invalid("Пустая промежуточная страница приоритетов Jira.");
             }
         }
     }

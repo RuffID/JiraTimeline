@@ -4,6 +4,7 @@ using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -12,6 +13,108 @@ namespace JiraTimeline.Tests.Web;
 /// <summary>Проверяет одиночные обработчики очереди и расписания с подставными хранилищами.</summary>
 public class WorkerTests
 {
+    /// <summary>Ошибка второй задачи содержит режим, прогресс и причину без текста карточки и ответа Jira.</summary>
+    [Theory]
+    [InlineData("history", "ABC-42", "Журнал Jira изменился во время загрузки.")]
+    [InlineData("worklog", "ABC-42", "Набор списаний изменился во время загрузки.")]
+    [InlineData("field", "ID 102", "Нет обязательного поля Jira summary.")]
+    [InlineData("key", "ID 102", "Нет обязательного поля Jira key.")]
+    [InlineData("id", "ABC-42", "Нет обязательного поля Jira id.")]
+    [InlineData("cursor", "—", "Нет курсора следующей страницы Jira.")]
+    public async Task LogsFailedImportWithoutPublishing(string scenario, string issue, string reason)
+    {
+        // Arrange
+        const string first = """
+            {"id":"101","key":"ABC-41","fields":{"summary":"private","project":{"key":"ABC"},
+             "issuetype":{"name":"Task"},"status":{"name":"Open","statusCategory":{"key":"new"}},
+             "created":"2026-03-01T10:00:00Z","comment":{"startAt":0,"total":0,"comments":[]},
+             "worklog":{"startAt":0,"total":0,"worklogs":[]}}}
+            """;
+        string second = first.Replace("101", "102").Replace("ABC-41", "ABC-42");
+        if (scenario == "worklog")
+        {
+            second = second.Replace("\"worklog\":{\"startAt\":0", "\"worklog\":{\"startAt\":1");
+        }
+        else if (scenario == "field")
+        {
+            second = second.Replace("ABC-42", "ABC-42\\nprivate").Replace("\"summary\"", "\"hidden\"");
+        }
+        else if (scenario == "key")
+        {
+            second = second.Replace("ABC-42", "");
+        }
+        else if (scenario == "id")
+        {
+            second = second.Replace("102", "");
+        }
+
+        string page = """{"issues":[""" + first;
+        if (scenario != "cursor")
+        {
+            page += "," + second;
+        }
+
+        Queue<string> replies = new([
+            """{"accountId":"owner"}""",
+            """{"startAt":0,"isLast":true,"total":0,"values":[]}""",
+            """[{"accountId":"owner","displayName":"Alex"}]""",
+            "[]",
+            page + """],"isLast":false}""",
+            ImageClient.NO_CHANGES,
+            """{"startAt":1,"total":1,"values":[],"private":"secret"}"""
+        ]);
+        ImageClient transport = new()
+        {
+            Reply = (request, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new StringContent(replies.Dequeue(), Encoding.UTF8, "application/json")
+            }
+        };
+        await using PageServices setup = new(transport: transport);
+        RecordedLogs<SyncWorker> logs = new();
+        using SyncWorker worker = new(setup.Queue, setup.Services.GetRequiredService<IServiceScopeFactory>(), logs);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        setup.Queue.Start(full: true);
+
+        // Act
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            SyncState failed = await WaitForCompletionAsync(setup.Queue, timeout.Token);
+
+            // Assert
+            Assert.Equal(0, failed.Revision);
+            Assert.Null(setup.Reports.Batch);
+            Assert.Equal("Не удалось обновить отчёт. Проверьте подключение и журнал сервера.", failed.Error);
+            Assert.Equal(2, logs.Entries.Count);
+            Assert.Equal((LogLevel.Error, $"Синхронизация прервана. Режим полный, задача {issue}, обработано задач 1. InvalidDataException: {reason}"),
+                logs.Entries[1]);
+        }
+        finally
+        {
+            await worker.StopAsync(TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>Текст чужого исключения и непроверенные идентификаторы не становятся диагностикой импорта.</summary>
+    [Fact]
+    public void HidesExternalErrorDetails()
+    {
+        // Arrange
+        InvalidDataException failure = new("private response");
+        failure.Data["Reason"] = "private data";
+
+        // Act
+        SyncFailure.SetIssue(failure, "ABC-1\nprivate", "invalid");
+
+        // Assert
+        Assert.Equal("Некорректные данные.", SyncFailure.Reason(failure));
+        Assert.Equal("—", SyncFailure.Issue(failure));
+    }
+
     /// <summary>Отказ Jira завершает попытку без публикации и не мешает восстановлению из локальной копии.</summary>
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, "Недостаточно прав")]

@@ -1,3 +1,4 @@
+using HttpClientLibrary.Exceptions;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 
@@ -57,7 +58,14 @@ public class WebhookWorker(IServiceScopeFactory scopes, TimeProvider clock, ILog
         {
             TimeSpan delay = TimeSpan.FromSeconds(Math.Min(3600, 10 << Math.Min(batch.Attempts, 9)));
             await inbox.RetryAsync(batch, delay, ct);
-            logger.LogWarning("Повтор вебхука Jira через {Delay} с. Тип ошибки {Kind}", delay.TotalSeconds, failure.GetType().Name);
+            string reason = SyncFailure.Reason(failure);
+            if (failure is HttpRequestFailedException request)
+            {
+                reason = $"Jira вернула HTTP {(int)request.StatusCode}.";
+            }
+
+            logger.LogWarning("Повтор вебхука Jira через {Delay} с. Задача {Issue:l}. {Kind:l}: {Reason:l}",
+                delay.TotalSeconds, SyncFailure.Issue(failure, batch.IssueId), failure.GetType().Name, reason);
             return true;
         }
 
