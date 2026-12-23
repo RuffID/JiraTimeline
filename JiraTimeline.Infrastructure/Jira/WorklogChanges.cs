@@ -11,8 +11,7 @@ internal class WorklogChanges(IHttpApiClient client)
     private const int BATCH_SIZE = 1000;
 
     /// <summary>Удаление имеет приоритет при пересечении двух журналов за один интервал.</summary>
-    public async Task<JiraChanges> ReadAsync(DateTimeOffset since, List<Issue> completed,
-        HashSet<string> reopened, CancellationToken ct)
+    public async Task<JiraChanges> ReadAsync(DateTimeOffset since, List<Issue> issues, CancellationToken ct)
     {
         long start = since.ToUnixTimeMilliseconds();
         HashSet<long> changed = await IdsAsync("updated", start, ct);
@@ -50,7 +49,7 @@ internal class WorklogChanges(IHttpApiClient client)
             }
         }
 
-        return new JiraChanges(completed, reopened, logs,
+        return new JiraChanges(issues, logs,
             deleted.Select(id => id.ToString(CultureInfo.InvariantCulture)).ToHashSet());
     }
 

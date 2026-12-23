@@ -11,6 +11,7 @@ export interface Trend {
 export interface ChartSeries {
     key: string;
     name: string;
+    issueType: { id: string | null; name: string } | null;
     spent: number;
     values: number[];
 }
@@ -20,6 +21,7 @@ export function chartSeries(trend: Trend, rows: Row[], groups: ProjectGroup[] | 
     return items.map(item => ({
         key: "issue" in item ? item.issue.key : item.key,
         name: "issue" in item ? item.issue.summary : item.name,
+        issueType: "issue" in item ? { id: item.issue.typeId, name: item.issue.type } : null,
         spent: item.spent,
         values: stacked ? buckets(item.logs, trend.parts) : []
     }));

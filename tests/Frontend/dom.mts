@@ -52,7 +52,12 @@ export class ElementStub extends EventTarget {
             this.children.push(item);
         }
     }
-    prepend(...items) { this.children.unshift(...items); }
+    prepend(...items) {
+        for (const item of items) {
+            if (item instanceof ElementStub) item.parentElement = this;
+        }
+        this.children.unshift(...items);
+    }
     replaceChildren(...items) { this.children = []; this.append(...items); }
     add(item) { this.append(item); }
     cloneNode(deep) {
@@ -140,20 +145,20 @@ export function installDom(t: TestContext) {
     return { field, document, window, redirects, timers, saved };
 }
 
-export function installTypeFilter(t: TestContext, id: "type" | "insight-type") {
+export function installTypeFilter(t: TestContext, id: "type" | "insight-type" | "status") {
     const { document, field, saved } = installDom(t);
     replaceGlobal(t, "innerHeight", 600);
     replaceGlobal(t, "innerWidth", 900);
     replaceGlobal(t, "HTMLElement", class { showPopover() {} });
     const select = field(id);
     select.id = id;
-    select.name = "Тип";
+    select.name = id === "status" ? "Статус" : "Тип";
     Object.defineProperty(select, "selectedOptions", { get: () => select.options.filter(item => item.value === select.value) });
     let trigger, popup;
     select.after = (...nodes) => { [trigger, popup] = nodes; };
     select.addEventListener("change", () => select.onchange());
     const find = document.querySelectorAll.bind(document);
-    const target = id === "type" ? "[data-app] select" : "[data-insight-type]";
+    const target = id === "insight-type" ? "[data-insight-type]" : "[data-app] select";
     t.mock.method(document, "querySelectorAll", selector => selector.includes(target) ? [select] : find(selector));
     function showTypes() {
         const [, search, merge, list] = popup.children;

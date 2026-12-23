@@ -114,6 +114,7 @@ public class PageHandlerTests
         // Act
         JsonResult empty = await page.OnGetReportAsync(_start, _start, true, 0, version, _ct);
         JsonResult negative = await page.OnGetReportAsync(_start, _start.AddDays(1), true, -1, version, _ct);
+        JsonResult conflict = await page.OnGetReportAsync(_start, _start.AddDays(1), true, 0, version, _ct, created: true);
         JsonResult kind = await page.OnGetCatalogAsync("unknown", null, 0, version, _ct);
         JsonResult offset = await page.OnGetCatalogAsync("log", null, -1, version, _ct);
         page.ModelState.AddModelError("input", "invalid");
@@ -121,7 +122,7 @@ public class PageHandlerTests
         JsonResult schedule = await page.OnPostScheduleAsync(true, "12:45", _ct);
 
         // Assert
-        Assert.All(new[] { empty, negative, kind, offset, date, schedule }, item => Error(item, 400));
+        Assert.All(new[] { empty, negative, conflict, kind, offset, date, schedule }, item => Error(item, 400));
         Assert.Empty(setup.Reports.Reads);
         Assert.Empty(setup.Reports.Searches);
         Assert.False(setup.Schedule.Enabled);

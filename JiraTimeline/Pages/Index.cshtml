@@ -143,7 +143,7 @@
                 </div>
                 <div class="mode help-group">
                     <label class="visually-hidden" for="mode">Отбор по периоду</label>
-                    <select class="form-select" id="mode" name="mode" data-mode><option value="work">Списания за период</option><option value="done">Решённые за период</option></select>
+                    <select class="form-select" id="mode" name="mode" data-mode><option value="work">Списания за период</option><option value="created">Созданные за период</option><option value="done">Решённые за период</option></select>
                     <span class="hint" data-help-mode></span>
                 </div>
                 <div class="search">
@@ -197,14 +197,18 @@
             <div class="viewport" data-content tabindex="0" role="region" aria-label="Задачи"></div>
             <footer class="paging" data-paging>
                 <div class="legend" data-legend>
-                    <span>Срок задачи</span><span>Списание</span><span>Решение</span>
+                    <span>
+                        <span class="legend-colors" aria-hidden="true"><i class="tone-blue"></i><i class="tone-yellow"></i><i class="tone-green"></i></span>
+                        Срок задачи (цвет статуса)
+                    </span>
+                    <span>Списание</span><span>Решение</span>
                 </div>
                 <span class="ms-auto" data-page aria-live="polite"></span>
                 <button type="button" class="control icon-button" data-back title="Предыдущая страница" aria-label="Предыдущая страница"><svg class="glyph" aria-hidden="true"><use href="#i-left"/></svg></button>
                 <button type="button" class="control icon-button" data-forward title="Следующая страница" aria-label="Следующая страница"><svg class="glyph" aria-hidden="true"><use href="#i-right"/></svg></button>
             </footer>
         </section>
-        <div class="footnote"><span data-zone></span><span>Только завершённые задачи Jira</span></div>
+        <div class="footnote"><span data-zone></span><span>За любой период показаны статусы задач на момент последнего обновления из Jira.</span></div>
     </main>
 </div>
 <dialog data-drawer class="drawer" aria-label="Карточка задачи">
@@ -298,7 +302,7 @@
     </section>
     <section class="mb-3">
         <button type="button" class="control" data-full-sync>Полное обновление</button>
-        <p class="muted mt-2">Заново загрузить справочники, завершённые задачи и списания из Jira. При обычном обновлении полная сверка выполняется раз в неделю.</p>
+        <p class="muted mt-2">Заново загрузить справочники, задачи всех статусов и списания из Jira. При обычном обновлении полная сверка выполняется раз в неделю.</p>
     </section>
     <section data-backup hidden class="mb-3">
         <p data-backup-date></p>

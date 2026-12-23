@@ -5,11 +5,11 @@ namespace JiraTimeline.Application;
 /// <summary>Сводит карточки и независимые изменения списаний, включая переносы между задачами.</summary>
 internal static class IssueMerge
 {
-    /// <summary>Возвращает только фактические изменения. Новая завершённая задача получает всю историю.</summary>
+    /// <summary>Возвращает только фактические изменения. Новая задача получает всю историю.</summary>
     public static async Task<(List<Issue> Issues, List<Issue> Originals)> ApplyAsync(JiraChanges changes,
         List<Issue> existing, IJiraSource source, CancellationToken ct)
     {
-        Dictionary<string, Issue> pending = changes.Completed.ToDictionary(issue => issue.JiraId!);
+        Dictionary<string, Issue> pending = changes.Issues.ToDictionary(issue => issue.JiraId!);
         HashSet<string> changedIds = changes.Worklogs.Values.SelectMany(items => items)
             .Select(log => log.Id).ToHashSet();
         changedIds.UnionWith(changes.Deleted);
@@ -18,12 +18,6 @@ internal static class IssueMerge
         foreach (Issue saved in existing)
         {
             string id = saved.JiraId ?? throw new InvalidDataException("Нет постоянного ID задачи.");
-            if (changes.Reopened.Contains(id))
-            {
-                originals.Add(saved);
-                continue;
-            }
-
             pending.Remove(id, out Issue? header);
             List<TimeEntry> logs = saved.Entries.Where(entry => !changedIds.Contains(entry.Id)).ToList();
             if (changes.Worklogs.TryGetValue(id, out List<TimeEntry>? updated))

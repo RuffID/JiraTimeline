@@ -17,12 +17,48 @@ public class JiraResponseTests
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
+    /// <summary>При полном поиске дата решения зависит от категории, а не от названия статуса.</summary>
+    [Fact]
+    public async Task ReadsAllCategoriesAndKeepsDistinctStatusIds()
+    {
+        // Arrange
+        const string page = """
+            {"issues":[
+              {"id":"1","key":"P-1","fields":{"summary":"New","project":{"key":"P"},"issuetype":{"name":"Task"},
+               "status":{"id":"11","name":"Same","statusCategory":{"key":"new"}},"created":"2026-03-01T00:00:00Z",
+               "worklog":{"startAt":0,"total":0,"worklogs":[]}}},
+              {"id":"2","key":"P-2","fields":{"summary":"Closed","project":{"key":"P"},"issuetype":{"name":"Task"},
+               "status":{"id":"12","name":"Same","statusCategory":{"key":"done"}},"created":"2026-03-01T00:00:00Z",
+               "statuscategorychangedate":"2026-03-02T00:00:00Z","worklog":{"startAt":0,"total":0,"worklogs":[]}}}
+            ],"isLast":true}
+            """;
+        await using PageServices setup = new(transport: JsonTransport(page));
+        IJiraSource jira = setup.Services.GetRequiredService<IJiraSource>();
+
+        // Act
+        List<Issue> tasks = [];
+        await foreach (Issue issue in jira.ReadAsync(_ct))
+        {
+            tasks.Add(issue);
+        }
+
+        // Assert
+        string url = Uri.UnescapeDataString(Assert.Single(setup.Transport.Paths));
+        Assert.Contains("jql=created <= now() ORDER BY created ASC, key ASC", url);
+        Assert.Equal(["11", "12"], tasks.Select(issue => issue.StatusId));
+        Assert.Null(tasks[0].Resolved);
+        Assert.False(tasks[0].ByStatus);
+        Assert.Equal(new DateTimeOffset(2026, 3, 2, 0, 0, 0, TimeSpan.Zero), tasks[1].Resolved);
+        Assert.True(tasks[1].ByStatus);
+    }
+
     /// <summary>Проверяет остановку при пропаже или повторе курсора и при неверных датах.</summary>
     [Theory]
     [InlineData("""{"issues":[],"isLast":false}""", 1, "Нет курсора")]
     [InlineData("""{"issues":[],"nextPageToken":"a+b"}""", 2, "Повтор курсора")]
     [InlineData("""
         {"issues":[{"id":"101","key":"P-1","fields":{"created":"2026-03-10T00:00:00Z","resolutiondate":"2026-03-01T00:00:00Z",
+        "status":{"name":"Done","statusCategory":{"key":"done"}},
         "worklog":{"startAt":0,"total":0,"worklogs":[]}}}]}
         """, 1, "раньше создания")]
     public async Task RejectsBrokenSearch(string body, int requests, string reason)

@@ -37,6 +37,7 @@ function row(item: CatalogItem) {
             break;
         case "status":
             line.append(badge(item.issue));
+            if (item.issue.statusId) line.append(node("small", "muted ms-auto", "ID " + item.issue.statusId));
             break;
         case "priority":
             line.append(priorityBadge(item.issue));

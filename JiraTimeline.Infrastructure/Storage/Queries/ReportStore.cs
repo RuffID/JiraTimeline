@@ -31,7 +31,7 @@ public class ReportStore(
     /// <inheritdoc />
     public async Task<List<Issue>> AffectedAsync(string site, JiraChanges changes, CancellationToken ct)
     {
-        string[] ids = changes.Completed.Select(issue => issue.JiraId!).Concat(changes.Reopened)
+        string[] ids = changes.Issues.Select(issue => issue.JiraId!)
             .Concat(changes.Worklogs.Keys).Distinct().ToArray();
         string[] logs = changes.Worklogs.Values.SelectMany(items => items).Select(entry => entry.Id)
             .Concat(changes.Deleted).ToArray();
@@ -63,7 +63,7 @@ public class ReportStore(
             issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
             issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
                 entry.AuthorId, entry.Author, null, null, null)).ToList(),
-            issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null) { JiraId = issue.JiraId });
+            issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null, issue.StatusId) { JiraId = issue.JiraId });
     }
 
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
@@ -71,19 +71,22 @@ public class ReportStore(
     {
         DateTimeOffset start = window?.Start ?? DateTimeOffset.MinValue;
         DateTimeOffset end = window?.End ?? DateTimeOffset.MaxValue;
-        bool done = window?.Done ?? true;
+        bool all = window is null;
+        bool done = window?.Done == true;
+        bool created = window?.Created == true;
         int offset = window?.Offset ?? 0;
         return row => new Report(row.Site, row.Updated,
-            row.Issues.Where(issue => done
-                    ? issue.Resolved >= start && issue.Resolved < end
-                    : issue.Entries.Any(entry => entry.Started >= start && entry.Started < end))
+            row.Issues.Where(issue => all
+                    || done && issue.Resolved >= start && issue.Resolved < end
+                    || created && issue.Created >= start && issue.Created < end
+                    || !done && !created && issue.Entries.Any(entry => entry.Started >= start && entry.Started < end))
                 .OrderBy(issue => issue.Key).Skip(offset).Take(ReportWindow.PAGE_SIZE + 1)
                 .Select(issue => new Issue(
                     issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
                     issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
                     issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
                         entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor,
-                    issue.TypeId, null)).ToList(), null);
+                    issue.TypeId, null, null, issue.StatusId)).ToList(), null);
     }
 
     /// <inheritdoc />

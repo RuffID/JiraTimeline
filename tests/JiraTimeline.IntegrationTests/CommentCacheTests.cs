@@ -60,22 +60,29 @@ public class CommentCacheTests(PostgresFixture fixture) : IClassFixture<Postgres
         await db.RunAsync<TimelineContext>(async context =>
         {
             await context.Database.MigrateAsync("20261222094457_TrackIncrementalSync", _ct);
-            IssueRow issue = new()
-            {
-                Key = "DEV-1", JiraId = "10", Project = "DEV", Summary = "Задача", Type = "Task",
-                Priority = "Low", Status = "Done", AssigneeId = "u", Assignee = "Alex",
-                Created = db.Now.AddDays(-1), Resolved = db.Now, ByStatus = false,
-                Entries = [new EntryRow { Id = "11", AuthorId = "u", Author = "Alex", Started = db.Now,
-                    Seconds = 60, Comment = "legacy" }]
-            };
-            context.Add(new ImportRow { Site = SITE, Updated = db.Now, Issues = [issue] });
-            await context.SaveChangesAsync(_ct);
+            // Заполняем прежнюю схему до появления StatusId в таблице задач.
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Imports" ("Id", "Site", "Updated", "SyncStarted", "FullStarted", "DirectoryStarted")
+                VALUES (1, {SITE}, {db.Now}, {db.Now}, {db.Now}, {db.Now});
+                INSERT INTO "Issues" ("ImportId", "Key", "JiraId", "Project", "Summary", "Type", "Priority",
+                    "Status", "AssigneeId", "Assignee", "Created", "Resolved", "ByStatus")
+                VALUES (1, 'DEV-1', '10', 'DEV', 'Задача', 'Task', 'Low', 'Done', 'u', 'Alex',
+                    {db.Now.AddDays(-1)}, {db.Now}, FALSE);
+                INSERT INTO "Worklogs" ("IssueKey", "Id", "AuthorId", "Author", "Started", "Seconds", "Comment")
+                VALUES ('DEV-1', '11', 'u', 'Alex', {db.Now}, 60, 'legacy');
+                """, _ct);
         });
 
         // Act
         await db.InitializeAsync(SITE);
         Assert.Equal("legacy", await db.ReadAsync<TimelineContext, string?>(context =>
             context.Set<EntryRow>().Select(log => log.Comment).SingleAsync(_ct)));
+        Assert.Null(await db.ReadAsync<IReportStore, SyncCheckpoint?>(store => store.CheckpointAsync(SITE, _ct)));
+        Issue? existing = await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync(SITE, "DEV-1", _ct));
+        Assert.NotNull(existing);
+        Assert.Equal(db.Now, existing.Resolved);
+        Assert.Null(existing.StatusId);
+        Assert.Equal(60, Assert.Single(existing.Entries).Seconds);
         Assert.Equal(0, await db.ReadAsync<TimelineContext, int>(context => context.Set<CommentRow>().CountAsync(_ct)));
         string? id = await db.ReadAsync<ICommentCache, string?>(store => store.ResolveAsync(SITE, "DEV-1", null, _ct));
         Assert.NotNull(id);

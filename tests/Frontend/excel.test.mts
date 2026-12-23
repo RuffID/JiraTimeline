@@ -10,10 +10,10 @@ import { downloadWorkbook, RequestError } from "../../artifacts/frontend/shared/
 const range = { start: +new Date(2026, 5, 6), end: +new Date(2026, 5, 7), scale: "day" };
 const started = new Date(range.start).toISOString();
 const filters = { ...defaults(), text: " поиск ", min: 0, max: 2, order: "key", descending: true,
-    values: { author: "secret-id", project: "P", assignee: "-", type: "group:Ошибка", priority: "Средний", status: "Готово" } };
+    values: { author: "secret-id", project: "P", assignee: "-", type: "group:Ошибка", priority: "Средний", status: "id:17" } };
 function issue(key: string) {
     return { key, project: key[0], summary: "Поиск по тексту", type: "Ошибка", priority: "Средний",
-        status: "Готово", assigneeId: "", created: started, resolved: started, entries: [
+        status: "Готово", statusId: "17", assigneeId: "", created: started, resolved: started, entries: [
             { id: "1", started, authorId: "secret-id", author: "Аня", seconds: 3600 },
             { id: "2", started, authorId: "other", author: "Иван", seconds: 7200 }
         ] };

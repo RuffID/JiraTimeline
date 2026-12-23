@@ -6,7 +6,7 @@ export type Facet = typeof facets[number];
 export const orders = ["spent", "resolved", "created", "key", "summary", "project", "assignee", "duration", "type", "priority", "status"] as const;
 export type Order = typeof orders[number];
 export interface Filters {
-    mode: "work" | "done";
+    mode: "work" | "done" | "created";
     text: string;
     values: Partial<Record<Facet, string>>;
     min: number | null;
@@ -14,7 +14,7 @@ export interface Filters {
     order: Order;
     descending: boolean;
 }
-export interface Row { issue: Issue; logs: Entry[]; spent: number; duration: number }
+export interface Row { issue: Issue; logs: Entry[]; spent: number; duration: number | null }
 
 // Справочник не зависит от периода, результатов поиска и наличия решённых задач.
 export function projectOptions(projects: JiraProject[]): [string, string][] {
@@ -37,7 +37,11 @@ function inside(range: Period, date: string): boolean {
 }
 
 export function typeKey(issue: Pick<Issue, "typeId" | "type">): string {
-    return issue.typeId ? "id:" + issue.typeId : "name:" + issue.type;
+    return labelKey(issue.type, issue.typeId);
+}
+
+export function labelKey(name: string, id: string | null): string {
+    return id ? "id:" + id : "name:" + name;
 }
 
 /** Группа по названию отличается от отдельного типа без ID. */
@@ -58,36 +62,46 @@ export function selectRows(issues: Issue[], range: Period, filters: Filters): Ro
         if (f.project && issue.project !== f.project) continue;
         if (!matchesType(issue, f.type)) continue;
         if (f.assignee && (issue.assigneeId || "-") !== f.assignee) continue;
-        if (f.priority && issue.priority !== f.priority || f.status && issue.status !== f.status) continue;
-        if (filters.mode === "done" && !inside(range, issue.resolved)) continue;
+        if (f.priority && issue.priority !== f.priority) continue;
+        if (f.status && labelKey(issue.status, issue.statusId) !== f.status && typeGroup(issue.status) !== f.status) continue;
+        if (filters.mode === "done" && (!issue.resolved || !inside(range, issue.resolved))) continue;
+        if (filters.mode === "created" && !inside(range, issue.created)) continue;
 
         // Автор относится к записи, а исполнитель — к задаче. Чужие часы в итог не попадают.
         const logs = issue.entries.filter(log => (!f.author || log.authorId === f.author)
-            && (filters.mode === "done" || inside(range, log.started)));
+            && (filters.mode !== "work" || inside(range, log.started)));
         if (!logs.length && (filters.mode === "work" || f.author)) continue;
         const spent = total(logs);
         if (filters.min !== null && spent < filters.min * 3600) continue;
         if (filters.max !== null && spent > filters.max * 3600) continue;
-        rows.push({ issue, logs, spent, duration: Date.parse(issue.resolved) - Date.parse(issue.created) });
+        const duration = issue.resolved ? Date.parse(issue.resolved) - Date.parse(issue.created) : null;
+        rows.push({ issue, logs, spent, duration });
     }
     const collator = new Intl.Collator("ru", { numeric: true });
     const field = filters.order;
     return rows.sort((a, b) => {
         let cmp: number;
-        if (field === "duration" || field === "spent") cmp = a[field] - b[field];
-        else if (field === "created" || field === "resolved") cmp = Date.parse(a.issue[field]) - Date.parse(b.issue[field]);
+        if (field === "duration" || field === "resolved") {
+            if (a.duration === null || b.duration === null) {
+                return Number(a.duration === null) - Number(b.duration === null) || collator.compare(a.issue.key, b.issue.key);
+            }
+            cmp = field === "duration" ? a.duration - b.duration : Date.parse(a.issue.resolved!) - Date.parse(b.issue.resolved!);
+        }
+        else if (field === "spent") cmp = a.spent - b.spent;
+        else if (field === "created") cmp = Date.parse(a.issue.created) - Date.parse(b.issue.created);
         else cmp = collator.compare(a.issue[field], b.issue[field]);
         return cmp * (filters.descending ? -1 : 1) || collator.compare(a.issue.key, b.issue.key);
     });
 }
 
-export function extent(rows: Row[], fallback: Period): Period {
+export function extent(rows: Row[], fallback: Period, snapshot?: number): Period {
     if (!rows.length) return fallback;
     let start = Infinity;
     let end = -Infinity;
     for (const row of rows) {
         start = Math.min(start, Date.parse(row.issue.created));
-        end = Math.max(end, Date.parse(row.issue.resolved));
+        end = Math.max(end, Date.parse(row.issue.resolved ?? row.issue.created));
+        if (!row.issue.resolved && snapshot !== undefined) end = Math.max(end, snapshot);
         for (const log of row.logs) {
             start = Math.min(start, Date.parse(log.started));
             end = Math.max(end, Date.parse(log.started));

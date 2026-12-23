@@ -59,8 +59,8 @@ export function summary(rows: Row[], range: Period, mode: Filters["mode"]) {
     countTo(el("issues"), rows.length);
     countTo(el("people"), new Set(entries.map(entry => entry.authorId)).size);
 
-    // Для режима решения включаем списания из предыдущих периодов.
-    const axis = mode === "done" ? extent(rows, range) : range;
+    // Для отбора по задаче включаем списания из предыдущих периодов.
+    const axis = mode !== "work" ? extent(rows, range) : range;
     const parts = ticks(axis);
     el("trend-label").textContent = "Списания · " + caption(axis);
     const values = buckets(entries, parts);
@@ -134,10 +134,11 @@ export function table(rows: Row[], filters: Filters) {
         const button = node("button", "ticket", issue.key);
         tr.insertCell().append(button);
         const created = node("strong", "", taskDate(issue.created, "short"));
-        const resolved = node("strong", "", taskDate(issue.resolved, "short") + (issue.byStatus ? " *" : ""));
+        const date = issue.resolved ? taskDate(issue.resolved, "short") + (issue.byStatus ? " *" : "") : "—";
+        const resolved = node("strong", "", date);
         if (issue.byStatus) resolved.title = "По дате перехода в категорию «Готово»";
         for (const value of [issue.summary, hours(spent), projectLabel(issue.project), issue.assignee,
-            created, resolved, tableDuration(duration), badge(issue), typeLabel(issue.typeId, issue.type), priorityBadge(issue)]) {
+            created, resolved, duration === null ? "—" : tableDuration(duration), badge(issue), typeLabel(issue.typeId, issue.type), priorityBadge(issue)]) {
             tr.insertCell().append(value);
         }
     }
@@ -151,9 +152,9 @@ export function options(data: Directory, projects: JiraProject[] | null, filters
         select.disabled = key === "project" && projects === null;
         select.replaceChildren(new Option(select.disabled ? "Нет справочника" : "Все", ""), ...items);
         let selected = filters.values[key];
-        if (key === "type" && selected && !items.some(option => option.value === selected)) {
+        if ((key === "type" || key === "status") && selected && !items.some(option => option.value === selected)) {
             const matching = items.filter(option => option.text === selected);
-            if (matching.length === 1) selected = filters.values.type = matching[0].value;
+            if (matching.length === 1) selected = filters.values[key] = matching[0].value;
         }
         if (selected && items.some(option => option.value === selected)) select.value = selected;
         else delete filters.values[key];
@@ -175,8 +176,9 @@ export function details(row: Row, site: string) {
         ["Исполнитель", personLabel(item.assigneeId, item.assignee)],
         ["Тип", typeLabel(item.typeId, item.type)],
         ["Статус", badge(item)], ["Приоритет", priorityBadge(item)],
-        ["Создана", taskDate(item.created)], [item.byStatus ? "Переход в «Готово»" : "Решена", taskDate(item.resolved)],
-        ["Длительность", lifetime(item.created, item.resolved)]
+        ["Создана", taskDate(item.created)],
+        [item.byStatus ? "Переход в «Готово»" : "Решена", item.resolved ? taskDate(item.resolved) : "—"],
+        ["Длительность", item.resolved ? lifetime(item.created, item.resolved) : "—"]
     ];
     for (const [label, value] of fields) {
         const field = node("dd");

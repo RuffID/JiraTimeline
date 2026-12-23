@@ -32,7 +32,9 @@ public class IncrementalImportTests
             {"issues":[{"id":"1","key":"NEW-1","fields":{"summary":"New","project":{"key":"NEW"},
              "issuetype":{"name":"Task"},"status":{"name":"Done","statusCategory":{"key":"done"}},
              "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}},
-             {"id":"2","key":"P-2","fields":{"status":{"statusCategory":{"key":"indeterminate"}}}}],
+             {"id":"2","key":"P-2","fields":{"summary":"Reopened","project":{"key":"P"},
+             "issuetype":{"name":"Task"},"status":{"id":"8","name":"Active","statusCategory":{"key":"indeterminate"}},
+             "created":"2026-03-01T10:00:00Z"}}],
              "nextPageToken":"a+b","isLast":false}
             """;
         const string updated = """{"values":[{"worklogId":11}],"lastPage":false,"until":1772701100000}""";
@@ -50,7 +52,7 @@ public class IncrementalImportTests
         await using PageServices setup = new(transport: transport);
         TimeEntry original = new("11", Now, 600, "a", "Alex");
         Issue one = TaskRow("1", [original with { Id = "22" }, original with { Id = "44" }]);
-        Seed(setup, [one, TaskRow("2", []), TaskRow("3", [original]), TaskRow("4", [])]);
+        Seed(setup, [one, TaskRow("2", [original with { Id = "55" }]), TaskRow("3", [original]), TaskRow("4", [])]);
         SyncService sync = setup.Services.GetRequiredService<SyncService>();
 
         // Act
@@ -72,8 +74,12 @@ public class IncrementalImportTests
         Assert.NotNull(batch.Originals);
         Assert.Equal(["P-1", "P-2", "P-3"], batch.Originals.Select(issue => issue.Key));
         Assert.Null(batch.Report.Projects);
-        Assert.Equal(["NEW-1", "P-3"], batch.Report.Issues.Select(issue => issue.Key));
-        Assert.Empty(batch.Report.Issues[1].Entries);
+        Assert.Equal(["NEW-1", "P-2", "P-3"], batch.Report.Issues.Select(issue => issue.Key));
+        Issue reopened = batch.Report.Issues[1];
+        Assert.Null(reopened.Resolved);
+        Assert.Equal("8", reopened.StatusId);
+        Assert.Equal("55", Assert.Single(reopened.Entries).Id);
+        Assert.Empty(batch.Report.Issues[2].Entries);
         Assert.Equal(["11", "44"], batch.Report.Issues[0].Entries.Select(entry => entry.Id).Order());
         Assert.Null(batch.Report.Issues[0].Entries.Single(entry => entry.Id == "11").Comment);
         Assert.Equal(0, setup.Details.Writes);
@@ -127,15 +133,15 @@ public class IncrementalImportTests
         Assert.Equal(Now, setup.Queue.Current().CheckedAt);
     }
 
-    /// <summary>Для впервые завершённой задачи загружается также история до контрольной даты.</summary>
+    /// <summary>Для новой открытой задачи загружается также история до контрольной даты.</summary>
     [Fact]
     public async Task FetchesHistoryOnlyForNewIssues()
     {
         // Arrange
         const string page = """
             {"issues":[{"id":"1","key":"P-1","fields":{"summary":"New","project":{"key":"P"},
-             "issuetype":{"name":"Task"},"status":{"name":"Done","statusCategory":{"key":"done"}},
-             "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}}],"isLast":true}
+             "issuetype":{"name":"Task"},"status":{"name":"Open","id":"7","statusCategory":{"key":"new"}},
+             "created":"2026-03-01T10:00:00Z"}}],"isLast":true}
             """;
         string entries = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
         await using PageServices setup = new(transport: Transport(new([PROFILE, page, NO_LOGS, NO_LOGS, entries])));
@@ -147,6 +153,8 @@ public class IncrementalImportTests
         // Assert
         Assert.EndsWith("issue/P-1/worklog?startAt=0&maxResults=100", setup.Transport.Paths.Last());
         Issue issue = Assert.Single(setup.Reports.Saved!.Issues);
+        Assert.Null(issue.Resolved);
+        Assert.Equal("7", issue.StatusId);
         Assert.Equal("1", issue.JiraId);
         Assert.Equal("11", Assert.Single(issue.Entries).Id);
         Assert.Equal("atlassian", Assert.Single(setup.Reports.Users).AccountType);
@@ -189,7 +197,7 @@ public class IncrementalImportTests
         Assert.Null(setup.Queue.Current().CheckedAt);
     }
 
-    /// <summary>Свыше тысячи ID разбиваются на отдельные запросы, списания открытой задачи не попадают в отчёт.</summary>
+    /// <summary>Свыше тысячи ID разбиваются на порции, списания без доступной карточки не создают задачу.</summary>
     [Fact]
     public async Task SplitsBulkRequestsAtJiraLimit()
     {
@@ -279,9 +287,9 @@ public class IncrementalImportTests
         JiraChanges refreshed = await another.ChangesAsync(Now.AddHours(-1), _ct);
 
         // Assert
-        Assert.Equal("#abcdef", Assert.Single(first.Completed).PriorityColor);
-        Assert.Equal("#abcdef", Assert.Single(cached.Completed).PriorityColor);
-        Assert.Equal("#abcdef", Assert.Single(refreshed.Completed).PriorityColor);
+        Assert.Equal("#abcdef", Assert.Single(first.Issues).PriorityColor);
+        Assert.Equal("#abcdef", Assert.Single(cached.Issues).PriorityColor);
+        Assert.Equal("#abcdef", Assert.Single(refreshed.Issues).PriorityColor);
         Assert.Empty(replies);
         Assert.Equal(2, setup.Transport.Paths.Count(path => path.Contains("priority/search")));
     }

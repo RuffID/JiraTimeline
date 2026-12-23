@@ -219,7 +219,7 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<DateTimeOffset>("Resolved")
+                    b.Property<DateTimeOffset?>("Resolved")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
@@ -227,6 +227,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("StatusColor")
+                        .HasColumnType("text");
+
+                    b.Property<string>("StatusId")
                         .HasColumnType("text");
 
                     b.Property<string>("Summary")
@@ -241,6 +244,8 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Key");
+
+                    b.HasIndex("Created");
 
                     b.HasIndex("ImportId");
 

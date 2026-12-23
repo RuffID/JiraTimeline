@@ -13,11 +13,11 @@ public interface IJiraSource
     /// <summary>Загружает пользователей сайта независимо от их участия в отчёте.</summary>
     Task<IReadOnlyList<JiraUser>> ReadUsersAsync(CancellationToken ct);
 
-    /// <summary>Перечисляет завершённые задачи всех доступных проектов.</summary>
+    /// <summary>Перечисляет задачи всех статусов во всех доступных проектах.</summary>
     IAsyncEnumerable<Issue> ReadAsync(CancellationToken ct);
 
-    /// <summary>Читает карточку и все списания. Возвращает null только для повторно открытой задачи.</summary>
-    Task<Issue?> ReadIssueAsync(string key, string? jiraId, CancellationToken ct);
+    /// <summary>Читает текущую карточку и все её списания независимо от статуса.</summary>
+    Task<Issue> ReadIssueAsync(string key, string? jiraId, CancellationToken ct);
 
     /// <summary>Проверяет доступ и получает изменения задач и списаний с перекрытием предыдущего прохода.</summary>
     Task<JiraChanges> ChangesAsync(DateTimeOffset since, CancellationToken ct);

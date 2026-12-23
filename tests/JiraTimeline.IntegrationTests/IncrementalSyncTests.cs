@@ -23,10 +23,10 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         ImportBatch first = await SeedAsync(db);
         Issue saved = first.Report.Issues[0];
         Issue moved = saved with { Key = "NEW-1", Summary = "Renamed", TypeId = "9" };
-        Issue added = saved with { JiraId = "4", Key = "DEV-4", Entries = [] };
+        Issue added = saved with { JiraId = "4", Key = "DEV-4", Entries = [], Status = "New", StatusId = "8", Resolved = null };
         SyncCheckpoint next = first.Checkpoint! with { Started = db.Now.AddHours(1) };
         Report patch = new(SITE, next.Started, [moved, added], null);
-        JiraChanges changes = new([moved], new HashSet<string> { "2" }, new Dictionary<string, List<TimeEntry>>(),
+        JiraChanges changes = new([moved, first.Report.Issues[1]], new Dictionary<string, List<TimeEntry>>(),
             new HashSet<string> { "33" });
 
         // Act
@@ -40,6 +40,8 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         Assert.Equal(["1", "2", "3"], affected.Select(issue => issue.JiraId).Order());
         Assert.All(affected, issue => Assert.Null(Assert.Single(issue.Entries).Comment));
         Assert.Equal(["DEV-3", "DEV-4", "NEW-1"], report.Issues.Select(issue => issue.Key));
+        Assert.Null(report.Issues[1].Resolved);
+        Assert.Equal("8", report.Issues[1].StatusId);
         Assert.Equal(2, report.Index?.Entries);
         Assert.Equal(first.Report.Projects, report.Projects);
         Assert.Equal(db.Now, report.PreviousUpdated);
@@ -236,17 +238,53 @@ public class IncrementalSyncTests(PostgresFixture fixture) : IClassFixture<Postg
         Assert.Equal(updated.Version, await db.ReadAsync<IReportStore, Guid>(store => store.VersionAsync(SITE, _ct)));
 
         // Act
-        Report reopened = new(SITE, db.Now.AddHours(2), [], null);
+        Issue active = revised with { Status = "Active", StatusId = "17", Resolved = null };
+        Report reopened = new(SITE, db.Now.AddHours(2), [active], null);
         await db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(
             new ImportBatch(reopened, [], Originals: [revised], IssueVersion: updated.Version), _ct));
         Report remaining = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
 
         // Assert
-        Assert.Equal(["DEV-2", "DEV-3"], remaining.Issues.Select(issue => issue.Key));
+        Assert.Equal(["DEV-1", "DEV-2", "DEV-3"], remaining.Issues.Select(issue => issue.Key));
         Assert.Equal(first.Checkpoint, await CheckpointAsync(db));
-        Assert.Null(await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync(SITE, "DEV-1", _ct)));
+        Issue? current = await db.ReadAsync<IReportStore, Issue?>(store => store.IssueAsync(SITE, "DEV-1", _ct));
+        Assert.NotNull(current);
+        Assert.Null(current.Resolved);
+        Assert.Equal("17", current.StatusId);
+        Assert.Equal(180, current.Entries.Sum(log => log.Seconds));
         Assert.Equal(text, await db.ReadAsync<ICommentCache, CachedComment<string>?>(cache =>
             cache.FindAsync<string>(logKey, _ct)));
+    }
+
+    /// <summary>Одинаковые названия не склеивают ID. Периоды создания, решения и работы независимы.</summary>
+    [Fact]
+    public async Task FiltersByDateWithoutDiscardingOpenIssues()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        ImportBatch first = await SeedAsync(db);
+        Issue original = first.Report.Issues[0];
+        Issue active = original with { Status = "Active", StatusId = "11", Resolved = null };
+        Issue empty = active with { Key = "DEV-4", JiraId = "4", StatusId = "12", Entries = [], Created = db.Now };
+        Report snapshot = first.Report with { Issues = [active, empty, first.Report.Issues[1]] };
+        await db.RunAsync<IReportPublisher>(publisher => publisher.PublishAsync(first with { Report = snapshot }, _ct));
+        ReportWindow window = new(db.Now, db.Now.AddDays(1), false, 0, Guid.Empty);
+
+        // Act
+        Report work = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct, window));
+        Report done = await db.ReadAsync<IReportStore, Report>(store =>
+            store.LoadAsync(SITE, _ct, window with { Done = true }));
+        Report created = await db.ReadAsync<IReportStore, Report>(store =>
+            store.LoadAsync(SITE, _ct, window with { Created = true }));
+
+        // Assert
+        Assert.Equal(["DEV-1", "DEV-2"], work.Issues.Select(issue => issue.Key));
+        Assert.Null(work.Issues[0].Resolved);
+        Assert.Equal("DEV-2", Assert.Single(done.Issues).Key);
+        Assert.Equal("DEV-4", Assert.Single(created.Issues).Key);
+        Assert.Empty(created.Issues[0].Entries);
+        Assert.Equal(["11", "12"], created.Index!.Labels.Where(item => item.Status == "Active")
+            .Select(item => item.StatusId).Order());
     }
 
     /// <summary>Создаёт полную основу с тремя независимыми задачами.</summary>

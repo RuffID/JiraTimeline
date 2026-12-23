@@ -52,6 +52,10 @@ internal class ReportWorkbook(Report report, ExportQuery query, TimeZoneInfo zon
         {
             mode = "Решённые за период задачи · все их списания";
         }
+        else if (query.Created)
+        {
+            mode = "Созданные за период задачи · все их списания";
+        }
 
         return $"{Local(query.Start):dd.MM.yyyy} — {Local(query.End.AddTicks(-1)):dd.MM.yyyy}    /    {mode}    /    {zone.Id}";
     }
@@ -273,8 +277,13 @@ internal class ReportWorkbook(Report report, ExportQuery query, TimeZoneInfo zon
             sheet.Cell(row, 10).Value = issue.Type;
             sheet.Cell(row, 11).Value = issue.Priority;
             sheet.Cell(row, 12).Value = Local(issue.Created);
-            sheet.Cell(row, 13).Value = Local(issue.Resolved);
-            sheet.Cell(row, 14).Value = issue.Resolved - issue.Created;
+            if (issue.Resolved is not { } resolved)
+            {
+                continue;
+            }
+
+            sheet.Cell(row, 13).Value = Local(resolved);
+            sheet.Cell(row, 14).Value = resolved - issue.Created;
             sheet.Cell(row, 15).Value = "Дата решения";
             if (issue.ByStatus)
             {

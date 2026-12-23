@@ -21,7 +21,7 @@ function describe({ filters, rows }: Selection) {
     if (values.author) parts.push("Автор " + logs[0].author);
     if (values.assignee) parts.push(issue.assigneeId ? "Исполнитель " + issue.assignee : "Без исполнителя");
     if (values.type) parts.push("Тип " + issue.type);
-    if (values.status) parts.push("Статус " + values.status);
+    if (values.status) parts.push("Статус " + issue.status);
     if (values.priority) parts.push("Приоритет " + values.priority);
     if (min !== null) parts.push("От " + min + " ч");
     if (max !== null) parts.push("До " + max + " ч");
@@ -34,7 +34,8 @@ export function workbookRequest(selection: Selection) {
     const name = "JiraTimeline_" + dateInput(range.start) + "_" + dateInput(range.end - 1) + ".xlsx";
     const payload: ExportQuery = {
         version, start: new Date(range.start).toISOString(), end: new Date(range.end).toISOString(),
-        done: filters.mode === "done", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        done: filters.mode === "done", created: filters.mode === "created",
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         keys: rows.map(row => row.issue.key), author: filters.values.author || null,
         filters: describe(selection), entries: rows.reduce((count, row) => count + row.logs.length, 0),
         seconds: rows.reduce((sum, row) => sum + row.spent, 0),

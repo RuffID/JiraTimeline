@@ -45,7 +45,7 @@ public class CatalogReader(
         }
 
         List<IssueLabels> labels = await tasks.Select(task => new IssueLabels(task.Type, task.TypeId,
-            task.Priority, task.PriorityColor, task.Status, task.StatusColor)).Distinct().ToListAsync(ct);
+            task.Priority, task.PriorityColor, task.Status, task.StatusColor, task.StatusId)).Distinct().ToListAsync(ct);
         return new ReportIndex(assigned.Sum(item => item.Count), authors.Sum(item => item.Count),
             await People(site).CountAsync(ct), assigned.Any(item => item.Id == ""), people.Values.ToList(), labels);
     }

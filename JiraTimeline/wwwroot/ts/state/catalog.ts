@@ -1,5 +1,5 @@
 import type { Entry, Issue, Labels, Participant, Report } from "../api/models.js";
-import { projectOptions, typeGroup, typeKey, type Facet, type Row } from "./report.js";
+import { projectOptions, typeGroup, labelKey, type Facet, type Row } from "./report.js";
 export type Choice = [id: string, name: string, hint?: string | null];
 const collator = new Intl.Collator("ru", { numeric: true });
 
@@ -8,9 +8,8 @@ function personChoice(user: Participant): Choice {
 }
 
 /** Справочники и фильтры строятся из одного снимка до применения периода и отбора. */
-export function directory(report: Report, mergeTypes = false) {
+export function directory(report: Report, mergeTypes = false, mergeStatuses = false) {
     const people = new Map<string, Participant>(report.index?.participants.map(person => [person.id, person]));
-    const statuses = new Map<string, Labels>();
     const priorities = new Map<string, Labels>();
     let unassigned = report.index?.unassigned ?? false;
     let logs = report.index?.entries ?? 0;
@@ -32,8 +31,8 @@ export function directory(report: Report, mergeTypes = false) {
     }
     const labels = report.index?.labels ?? report.issues;
     const { types, choices: typeOptions } = typeDirectory(labels, mergeTypes);
+    const { items: statuses, options: statusOptions } = labelDirectory(labels, "status", mergeStatuses);
     for (const issue of labels) {
-        if (!statuses.has(issue.status) || issue.statusColor) statuses.set(issue.status, issue);
         if (!priorities.has(issue.priority) || issue.priorityColor) priorities.set(issue.priority, issue);
     }
     const users = [...people.values()].sort((a, b) => collator.compare(a.name, b.name));
@@ -46,7 +45,7 @@ export function directory(report: Report, mergeTypes = false) {
         author: authors.map(personChoice),
         type: typeOptions.type,
         priority: byName(priorities).map(name => [name, name, priorities.get(name)?.priorityColor]),
-        status: byName(statuses).map(name => [name, name, statuses.get(name)?.statusColor])
+        status: statusOptions
     };
     if (unassigned) choices.assignee.unshift(["-", "Без исполнителя"]);
     return { choices, users, assignees, authors, types, statuses, priorities, logs };
@@ -56,34 +55,54 @@ export type Directory = ReturnType<typeof directory>;
 
 /** Для таблицы берём сводку отчёта, для окна «Задачи» — только типы из открытой выборки. */
 export function typeDirectory(labels: Labels[], mergeTypes: boolean) {
-    const types = new Map<string, Labels>();
-    for (const item of labels) types.set(typeKey(item), item);
-    const names = new Map<string, number>();
-    for (const issue of types.values()) names.set(issue.type, (names.get(issue.type) ?? 0) + 1);
-    const typeOptions = new Map<string, Choice>();
-    for (const [id, item] of types) {
-        const duplicate = names.get(item.type)! > 1;
-        if (mergeTypes && duplicate) {
-            const group = typeGroup(item.type);
-            if (!typeOptions.get(group)?.[2]) typeOptions.set(group, [group, item.type, item.typeId]);
-        } else {
-            const suffix = duplicate ? " · " + (item.typeId ?? "без ID") : "";
-            typeOptions.set(id, [id, item.type + suffix, item.typeId]);
-        }
-    }
-    const type = [...typeOptions.values()].sort((a, b) => collator.compare(a[1], b[1]));
-    return { types, choices: { type } };
+    const { items, options } = labelDirectory(labels, "type", mergeTypes);
+    return { types: items, choices: { type: options } };
 }
 
-/** При разделении возвращаем прежний ID. Если его нет, не выбираем произвольный тип за пользователя. */
-export function typeSelection(data: ReturnType<typeof typeDirectory>, selected?: string, previous?: string): string | undefined {
-    if (!selected || data.choices.type.some(([key]) => key === selected)) return selected;
-    const item = data.types.get(selected);
-    if (item) return typeGroup(item.type);
+function labelDirectory(labels: Labels[], field: "type" | "status", merge: boolean) {
+    const items = new Map<string, Labels>();
+    const idField = field === "type" ? "typeId" : "statusId";
+    for (const item of labels) {
+        const key = labelKey(item[field], item[idField]);
+        if (field === "type" || !items.has(key) || item.statusColor) items.set(key, item);
+    }
+    const names = new Map<string, number>();
+    for (const item of items.values()) names.set(item[field], (names.get(item[field]) ?? 0) + 1);
+    const choices = new Map<string, Choice>();
+    for (const [id, item] of items) {
+        const name = item[field];
+        const duplicate = names.get(name)! > 1;
+        const hint = field === "type" ? item.typeId : item.statusColor;
+        if (merge && duplicate) {
+            const group = typeGroup(name);
+            if (!choices.get(group)?.[2]) choices.set(group, [group, name, hint]);
+        } else {
+            const suffix = duplicate ? " · " + (item[idField] ?? "без ID") : "";
+            choices.set(id, [id, name + suffix, hint]);
+        }
+    }
+    const options = [...choices.values()].sort((a, b) => collator.compare(a[1], b[1]));
+    return { items, options };
+}
+
+/** При разделении возвращаем прежний ID, если он ещё входит в выбранную группу. */
+function selection(items: Map<string, Labels>, choices: Choice[], field: "type" | "status",
+    selected?: string, previous?: string): string | undefined {
+    if (!selected || choices.some(([key]) => key === selected)) return selected;
+    const item = items.get(selected);
+    if (item) return typeGroup(item[field]);
     if (!selected.startsWith("group:")) return selected;
-    const matches = [...data.types].filter(([, type]) => typeGroup(type.type) === selected);
+    const matches = [...items].filter(([, label]) => typeGroup(label[field]) === selected);
     if (matches.length === 1) return matches[0][0];
     return matches.find(([key]) => key === previous)?.[0];
+}
+
+export function typeSelection(data: ReturnType<typeof typeDirectory>, selected?: string, previous?: string) {
+    return selection(data.types, data.choices.type, "type", selected, previous);
+}
+
+export function statusSelection(data: Directory, selected?: string, previous?: string) {
+    return selection(data.statuses, data.choices.status, "status", selected, previous);
 }
 
 /** Исключаем только подтверждённо неактивных. Участие сверяем до прочих фильтров. */
@@ -126,7 +145,8 @@ export function catalogs(report: Report, data: Directory): Catalog[] {
         { label: "Типов задач", title: "Типы задач", count: data.types.size,
             items: () => [...data.types.values()].sort((a, b) => collator.compare(a.type, b.type)).map(issue => ({ kind: "type", issue })) },
         { label: "Статусов", title: "Статусы", count: data.statuses.size,
-            items: () => data.choices.status.map(([name]) => ({ kind: "status", issue: data.statuses.get(name)! })) },
+            items: () => [...data.statuses.values()].sort((a, b) => collator.compare(a.status, b.status))
+                .map(issue => ({ kind: "status", issue })) },
         { label: "Приоритетов", title: "Приоритеты", count: priorities.length,
             items: () => priorities.map(([name]) => ({ kind: "priority", issue: data.priorities.get(name)! })) },
         { label: "Пользователей", title: "Пользователи", count: report.index?.users ?? data.users.length, remote: "user",

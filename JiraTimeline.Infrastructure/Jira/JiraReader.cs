@@ -113,7 +113,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     /// <inheritdoc />
     public async IAsyncEnumerable<Issue> ReadAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        const string JQL = "statusCategory = Done AND created <= now() ORDER BY created ASC, key ASC";
+        const string JQL = "created <= now() ORDER BY created ASC, key ASC";
         HashSet<string> entries = [];
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
@@ -128,7 +128,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <inheritdoc />
-    public async Task<Issue?> ReadIssueAsync(string key, string? jiraId, CancellationToken ct)
+    public async Task<Issue> ReadIssueAsync(string key, string? jiraId, CancellationToken ct)
     {
         if (!_authenticated)
         {
@@ -147,16 +147,6 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         }
 
         JsonElement fields = row.GetProperty("fields");
-        string category = Required(fields.GetProperty("status").GetProperty("statusCategory"), "key");
-        if (category is "new" or "indeterminate")
-        {
-            return null;
-        }
-
-        if (category != "done")
-        {
-            throw new InvalidDataException("Неизвестная категория статуса задачи.");
-        }
 
         PriorityPalette palette = new(client, cache);
         string? color = await palette.FindAsync(fields, ct);
@@ -177,27 +167,19 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         TimeSpan elapsed = (clock ?? TimeProvider.System).GetUtcNow() - since;
         int minutes = Math.Max(1, (int)Math.Ceiling(elapsed.TotalMinutes));
         string jql = FormattableString.Invariant($"updated >= \"-{minutes}m\" AND created <= now() ORDER BY updated ASC, key ASC");
-        List<Issue> completed = [];
-        HashSet<string> reopened = [];
+        List<Issue> issues = [];
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
         {
             string id = Required(row, "id");
             JsonElement fields = row.GetProperty("fields");
-            string category = Required(fields.GetProperty("status").GetProperty("statusCategory"), "key");
-            if (category != "done")
-            {
-                reopened.Add(id);
-                continue;
-            }
-
             string? color = await palette.FindAsync(fields, ct);
             Issue issue = ParseIssue(Required(row, "key"), fields, [], color);
-            completed.Add(issue with { JiraId = id });
+            issues.Add(issue with { JiraId = id });
         }
 
         WorklogChanges reader = new(client);
-        return await reader.ReadAsync(since, completed, reopened, ct);
+        return await reader.ReadAsync(since, issues, ct);
     }
 
     /// <inheritdoc />
@@ -324,12 +306,26 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             AvatarUrl(author), AccountType(author));
     }
 
-    /// <summary>В процессах без Resolution явно помечает дату смены категории.</summary>
+    /// <summary>Определяет завершение по категории Jira. У открытой задачи может остаться старая дата решения.</summary>
     private static Issue ParseIssue(string key, JsonElement fields, List<TimeEntry> entries, string? priorityColor)
     {
-        string? resolution = Optional(fields, "resolutiondate");
-        DateTimeOffset resolved = ParseDate(resolution ?? Required(fields, "statuscategorychangedate"));
+        JsonElement status = fields.GetProperty("status");
+        JsonElement category = status.GetProperty("statusCategory");
+        string categoryKey = Required(category, "key");
         DateTimeOffset created = ParseDate(Required(fields, "created"));
+        DateTimeOffset? resolved = null;
+        bool byStatus = false;
+        if (categoryKey == "done")
+        {
+            string? resolution = Optional(fields, "resolutiondate");
+            byStatus = resolution is null;
+            resolved = ParseDate(resolution ?? Required(fields, "statuscategorychangedate"));
+        }
+        else if (categoryKey is not ("new" or "indeterminate"))
+        {
+            throw new InvalidDataException("Неизвестная категория статуса задачи.");
+        }
+
         if (resolved < created)
         {
             throw new InvalidDataException("Задача завершилась раньше создания.");
@@ -353,18 +349,13 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             priority = Required(value, "name");
         }
 
-        JsonElement status = fields.GetProperty("status");
-        string? color = null;
-        if (status.TryGetProperty("statusCategory", out JsonElement category) && category.ValueKind == JsonValueKind.Object)
-        {
-            color = Optional(category, "colorName");
-        }
+        string? color = Optional(category, "colorName");
 
         JsonElement type = fields.GetProperty("issuetype");
         return new Issue(key, Required(fields, "summary"), Required(fields.GetProperty("project"), "key"),
             Required(type, "name"), Required(status, "name"),
-            priority, account, assignee, created, resolved, resolution is null, entries, color, priorityColor,
-            Optional(type, "id"), avatar, accountType);
+            priority, account, assignee, created, resolved, byStatus, entries, color, priorityColor,
+            Optional(type, "id"), avatar, accountType, Optional(status, "id"));
     }
 
     /// <summary>Извлекает тип аккаунта, если Jira передала его в профиле участника.</summary>

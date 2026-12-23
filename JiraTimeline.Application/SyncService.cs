@@ -92,9 +92,9 @@ public class SyncService(
             HashSet<string?> known = existing.Select(issue => issue.JiraId).ToHashSet();
             IEnumerable<TimeEntry> fresh = issues.Where(issue => !known.Contains(issue.JiraId))
                 .SelectMany(issue => issue.Entries);
-            IEnumerable<TimeEntry> updates = changes.Worklogs.Where(pair => known.Contains(pair.Key)
-                && !changes.Reopened.Contains(pair.Key)).SelectMany(pair => pair.Value);
-            users = CollectUsers(directory, changes.Completed, fresh.Concat(updates));
+            IEnumerable<TimeEntry> updates = changes.Worklogs.Where(pair => known.Contains(pair.Key))
+                .SelectMany(pair => pair.Value);
+            users = CollectUsers(directory, changes.Issues, fresh.Concat(updates));
 
             DateTimeOffset directoryStarted = previous.Directory;
             if (projects is not null)
@@ -132,25 +132,18 @@ public class SyncService(
         }
 
         Issue original = refresh.Original;
-        Issue? current = await source.ReadIssueAsync(original.Key, original.JiraId, ct);
-        if (current is not null && IssueMerge.SameContent(original, current))
+        Issue current = await source.ReadIssueAsync(original.Key, original.JiraId, ct);
+        if (IssueMerge.SameContent(original, current))
         {
             logger.LogInformation("Проверена одна задача Jira без изменений");
             return;
         }
 
-        // Повторно открытая задача выходит из отчёта по завершённым задачам.
-        List<Issue> issues = [];
-        if (current is not null)
-        {
-            issues.Add(current);
-        }
-
-        IReadOnlyCollection<JiraUser> users = CollectUsers([], issues, current?.Entries ?? []);
+        List<Issue> issues = [current];
+        IReadOnlyCollection<JiraUser> users = CollectUsers([], issues, current.Entries);
         Report report = new(source.Site, clock.GetUtcNow(), issues, null);
         await publisher.PublishAsync(new ImportBatch(report, users, Originals: [original], IssueVersion: refresh.Version), ct);
-        logger.LogInformation("Обновлена одна задача Jira. Осталась в отчёте {Completed}, списаний {Entries}",
-            current is not null, current?.Entries.Count ?? 0);
+        logger.LogInformation("Refreshed Jira issue with {Entries} worklogs", current.Entries.Count);
     }
 
     /// <summary>Дополняет справочник участниками задач, сохраняя приоритет профиля из Jira.</summary>

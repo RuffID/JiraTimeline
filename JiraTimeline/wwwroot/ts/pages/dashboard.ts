@@ -7,7 +7,7 @@ import { caption, period } from "../state/range.js";
 import { defaults, extent, facets, selectRows, type Filters, type Order, type Row } from "../state/report.js";
 import { isChart, isView, loadPreferences, preferences, storageKey } from "../state/preferences.js";
 import { groupProjects, type ProjectOrder } from "../state/groups.js";
-import { catalogs, directory, typeSelection, visiblePeople } from "../state/catalog.js";
+import { catalogs, directory, statusSelection, typeSelection, visiblePeople } from "../state/catalog.js";
 import { bindCatalogs, showCatalogs } from "../ui/catalog.js";
 import { timeline } from "../ui/timeline.js";
 import { reportChart } from "../ui/charts.js";
@@ -37,6 +37,7 @@ let overviewPage = 0;
 let taskOrders: HTMLOptionElement[];
 let showingProjects = false;
 let separateType: string | undefined;
+let separateStatus: string | undefined;
 
 function persist() {
     try { localStorage.setItem(storageKey, JSON.stringify(prefs)); }
@@ -45,7 +46,7 @@ function persist() {
 
 export function reportQuery() {
     return { start: new Date(range.start).toISOString(), end: new Date(range.end).toISOString(),
-        done: String(filters.mode === "done") };
+        done: String(filters.mode === "done"), created: String(filters.mode === "created") };
 }
 
 export function setReport(data: Report) {
@@ -55,8 +56,9 @@ export function setReport(data: Report) {
     const breakdown = el<HTMLDialogElement>("insights");
     if (changed) el("change").hidden = true;
     report = data;
-    const lookup = directory(data, prefs.mergeTypes);
+    const lookup = directory(data, prefs.mergeTypes, prefs.mergeStatuses);
     filters.values.type = typeSelection(lookup, filters.values.type, separateType);
+    filters.values.status = statusSelection(lookup, filters.values.status, separateStatus);
     showCatalogs(catalogs(data, lookup), data.version, lookup.users);
     let choices = lookup;
     if (prefs.hideInactive) {
@@ -83,7 +85,8 @@ export function setReport(data: Report) {
 function showInsights(kind: string) {
     const data = report;
     if (!data) return;
-    const scope = (filters.mode === "work" ? "Списания" : "Решённые задачи") + " · " + caption(range);
+    const names = { work: "Списания", done: "Решённые задачи", created: "Созданные задачи" };
+    const scope = names[filters.mode] + " · " + caption(range);
     insights(kind, rows, data.projects, scope, row => details(row, data.site), (field, value) => {
         if (field === "project") {
             drill = "";
@@ -120,7 +123,8 @@ function render(resetPage = false) {
     const offset = page * pageSize;
     const visible = rows.slice(offset, offset + pageSize);
     const slice = groups?.slice(offset, offset + pageSize);
-    const axis = board && fit ? extent(rows, range) : range;
+    const snapshot = report.updated ? Date.parse(report.updated) : range.end;
+    const axis = board && fit ? extent(rows, range, snapshot) : range;
     const trend = summary(rows, range, filters.mode);
     el("chart-types").hidden = !charts;
     el("sorting").hidden = charts;
@@ -145,7 +149,10 @@ function render(resetPage = false) {
     persist();
     const count = Object.values(filters.values).filter(Boolean).length + Number(filters.min !== null) + Number(filters.max !== null);
     el("count").textContent = count ? String(count) : "";
-    const scope = filters.mode === "work" ? "Часы по дате списания" : "Все часы по задачам, решённым за период";
+    const scope = {
+        work: "Часы по дате списания", done: "Все часы по задачам, решённым за период",
+        created: "Все часы по задачам, созданным за период"
+    }[filters.mode];
     const scopeLabel = el("scope");
     scopeLabel.textContent = scope + " · " + caption(range) + (board ? "  ·  Шкала " + caption(axis) : "")
         + (projects && board ? " · Чем темнее ячейка, тем больше списано" : "");
@@ -173,12 +180,12 @@ function render(resetPage = false) {
     pane.setAttribute("aria-label", charts ? "Графики списаний" : projects ? "Проекты" : "Задачи");
     if (!report.updated) pane.replaceChildren(empty("Задачи ещё не загружены",
         "При входе загружается только справочник проектов. Нажмите «Обновить», чтобы получить задачи и списания."));
-    else if (!report.index?.tasks) pane.replaceChildren(empty("Нет завершённых задач", "Проверьте проекты и доступ к задачам в Jira."));
+    else if (!report.index?.tasks) pane.replaceChildren(empty("Нет задач", "Проверьте проекты и доступ к задачам в Jira."));
     else if (!rows.length) pane.replaceChildren(empty("Нет совпадений", "Измените период, условия отбора или сбросьте фильтры."));
     else if (charts) pane.replaceChildren(trend.spent ? reportChart(chart, trend, rows, groups, change.previous)
         : empty("Нет списаний", "Для выбранных задач нет списанного времени. Измените период или фильтры."));
     else {
-        const grid = board ? timeline(visible, axis, slice)
+        const grid = board ? timeline(visible, axis, slice, snapshot)
             : slice ? projectTable(slice, prefs.projectOrder, prefs.projectDescending) : table(visible, filters);
         if (board && fit) grid.classList.add("fit-axis");
         pane.replaceChildren(grid);
@@ -250,7 +257,7 @@ function bindHints() {
     renderHelpTooltip(el("help-view"), {
         title: "Вид отчёта",
         text: [
-            [{ text: "Шахматка", bold: true }, " показывает срок задачи. Высота столбика отражает объём списаний, флажок отмечает решение."],
+            [{ text: "Шахматка", bold: true }, " показывает срок задачи полосой. Цвет полосы соответствует статусу при последнем обновлении из Jira. Высота столбика отражает объём списаний, флажок отмечает решение."],
             [{ text: "Проекты", bold: true }, " объединяют задачи в строки. Чем темнее ячейка, тем больше списано."],
             [{ text: "Таблица", bold: true }, " показывает точные значения. Нажмите заголовок, чтобы отсортировать строки."],
             [{ text: "Графики", bold: true }, " показывают динамику и доли списаний по всей выборке. Выберите столбцы, линию или кольцо."]
@@ -259,7 +266,8 @@ function bindHints() {
     renderHelpTooltip(el("help-mode"), {
         title: "Что попадает в отчёт",
         text: [
-            [{ text: "Списания за период", bold: true }, " — только работа за выбранные даты по завершённым задачам. Дата решения может быть другой."],
+            [{ text: "Списания за период", bold: true }, " — только работа за выбранные даты по задачам в любом статусе."],
+            [{ text: "Созданные за период", bold: true }, " — задачи, созданные в эти даты, даже без списаний. Учитываются все их часы."],
             [{ text: "Решённые за период", bold: true }, " — все списания по задачам, завершённым в эти даты, включая работу до начала периода."]
         ]
     });
@@ -293,6 +301,16 @@ export function bindDashboard(reload: () => void, unauthorized: () => void) {
         toggle() {
             if (!prefs.mergeTypes) separateType = filters.values.type;
             prefs.mergeTypes = !prefs.mergeTypes;
+            page = 0;
+            if (report) setReport(report);
+            else persist();
+        }
+    });
+    bindTypeMode(el<HTMLSelectElement>("status"), {
+        get merged() { return prefs.mergeStatuses; },
+        toggle() {
+            if (!prefs.mergeStatuses) separateStatus = filters.values.status;
+            prefs.mergeStatuses = !prefs.mergeStatuses;
             page = 0;
             if (report) setReport(report);
             else persist();

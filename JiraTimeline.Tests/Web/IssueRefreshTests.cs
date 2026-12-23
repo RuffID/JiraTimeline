@@ -121,12 +121,14 @@ public class IssueRefreshTests
         Assert.Null(setup.Reports.Batch);
     }
 
-    /// <summary>Повторное открытие исключает задачу без запроса её списаний.</summary>
+    /// <summary>Повторное открытие сохраняет задачу и обновляет её списания.</summary>
     [Fact]
-    public async Task RemovesReopenedIssueOnly()
+    public async Task KeepsReopenedIssueAndItsWorklogs()
     {
         // Arrange
-        using ImageClient transport = Transport(PROFILE, CARD.Replace("\"done\"", "\"indeterminate\""));
+        string card = CARD.Replace("\"done\"", "\"indeterminate\"").Replace("Closed", "Active");
+        string logs = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
+        using ImageClient transport = Transport(PROFILE, card, logs);
         await using PageServices setup = new(transport: transport);
         Report saved = Seed(setup);
         await setup.Page<IndexModel>().OnPostRefreshIssueAsync("P-1", saved.Version, _ct);
@@ -135,9 +137,13 @@ public class IssueRefreshTests
         await RunAsync(setup);
 
         // Assert
-        Assert.Equal(2, transport.Paths.Count);
+        Assert.Equal(3, transport.Paths.Count);
         ImportBatch batch = Assert.IsType<ImportBatch>(setup.Reports.Batch);
-        Assert.Empty(batch.Report.Issues);
+        Issue issue = Assert.Single(batch.Report.Issues);
+        Assert.Equal("Active", issue.Status);
+        Assert.Null(issue.Resolved);
+        Assert.False(issue.ByStatus);
+        Assert.Equal("11", Assert.Single(issue.Entries).Id);
         Assert.Equal("P-1", Assert.Single(batch.Originals!).Key);
         Assert.Equal(saved.Version, batch.IssueVersion);
     }

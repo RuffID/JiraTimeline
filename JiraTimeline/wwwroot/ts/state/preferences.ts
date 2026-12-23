@@ -27,6 +27,7 @@ export interface Preferences {
     motion: MotionLevel;
     hideInactive: boolean;
     mergeTypes: boolean;
+    mergeStatuses: boolean;
     mergeInsightTypes?: boolean;
     fit: boolean;
     center: boolean;
@@ -46,7 +47,7 @@ export function loadPreferences(): Preferences {
 export function preferences(raw: string | null): Preferences {
     const p: Preferences = { filters: defaults(), view: "board", chart: "bars", theme: "classic", motion: "full",
         fit: false, center: false, hideInactive: false,
-        mergeTypes: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
+        mergeTypes: false, mergeStatuses: false, projects: false, projectOrder: "spent", projectDescending: true, widths: readWidths() };
     if (!raw) return p;
     let data: Partial<Preferences> & { board?: boolean };
     try { data = JSON.parse(raw); } catch { return p; }
@@ -58,7 +59,7 @@ export function preferences(raw: string | null): Preferences {
     if (data.theme && themes.includes(data.theme)) p.theme = data.theme;
     if (data.motion && motionLevels.includes(data.motion)) p.motion = data.motion;
     if (typeof data.mergeInsightTypes === "boolean") p.mergeInsightTypes = data.mergeInsightTypes;
-    for (const key of ["fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes"] as const) {
+    for (const key of ["fit", "center", "projects", "projectDescending", "hideInactive", "mergeTypes", "mergeStatuses"] as const) {
         if (typeof data[key] === "boolean") p[key] = data[key];
     }
     if (data.projectOrder && ["spent", "key", "name", "issues", "authors"].includes(data.projectOrder)) {
@@ -66,13 +67,18 @@ export function preferences(raw: string | null): Preferences {
     }
     const f = data.filters;
     if (!f) return p;
-    if (f.mode === "done") p.filters.mode = f.mode;
+    if (f.mode === "done" || f.mode === "created") p.filters.mode = f.mode;
     if (orders.includes(f.order)) p.filters.order = f.order;
     if (typeof f.descending === "boolean") p.filters.descending = f.descending;
     if (typeof f.text === "string") p.filters.text = f.text;
     for (const key of facets) {
         const value = f.values?.[key];
-        if (typeof value === "string" && value) p.filters.values[key] = value;
+        if (typeof value !== "string" || !value) continue;
+        // Прежняя версия сохраняла название и выбирала все статусы с таким именем.
+        if (key === "status" && data.mergeStatuses === undefined) {
+            p.mergeStatuses = true;
+            p.filters.values.status = "group:" + value;
+        } else p.filters.values[key] = value;
     }
     for (const key of ["min", "max"] as const) {
         const value = f[key];

@@ -151,14 +151,14 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
 
     /// <summary>Читает согласованный отчёт.</summary>
     public async Task<JsonResult> OnGetReportAsync(DateTimeOffset start, DateTimeOffset end, bool done,
-        int offset, Guid version, CancellationToken ct)
+        int offset, Guid version, CancellationToken ct, bool created = false)
     {
         if (!ModelState.IsValid)
         {
             return ServiceResult<Report>.Fail(ServiceError.InvalidRange).ToJson();
         }
 
-        ReportWindow window = new(start.ToUniversalTime(), end.ToUniversalTime(), done, offset, version);
+        ReportWindow window = new(start.ToUniversalTime(), end.ToUniversalTime(), done, offset, version, created);
         return (await dashboard.ReadAsync(User, ct, window)).ToJson();
     }
 

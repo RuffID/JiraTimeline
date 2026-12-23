@@ -33,7 +33,7 @@ public class JiraImportTests
     private const string PAGE = """
         {"issues":[{"id":"101","key":"ABC-1","fields":{
           "summary":"Обновить отчёт","project":{"key":"ABC"},"issuetype":{"name":"Task"},"priority":{"name":"Средний","statusColor":"#348BEF"},
-          "status":{"name":"Готово","statusCategory":{"colorName":"green"}},"assignee":null,"resolutiondate":"2026-03-03T09:00:00.000+0300",
+          "status":{"id":"17","name":"В работе","statusCategory":{"key":"indeterminate","colorName":"green"}},"assignee":null,"resolutiondate":"2026-03-03T09:00:00.000+0300",
           "created":"2026-03-01T10:00:00.000+0300","worklog":{"startAt":0,"total":2,"worklogs":[
             {"id":"1","started":"2026-03-01T23:00:00.000+0300","timeSpentSeconds":600,
              "comment":{"type":"doc","content":[{"type":"paragraph","content":[
@@ -51,7 +51,7 @@ public class JiraImportTests
     private const string LAST = """
         {"issues":[{"id":"102","key":"ABC-2","fields":{
           "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug","id":"10001"},
-          "status":{"name":"Готово"},"assignee":{"accountId":"bob","accountType":"app","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
+          "status":{"id":"18","name":"Готово","statusCategory":{"key":"done"}},"assignee":{"accountId":"bob","accountType":"app","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
           "created":"2026-03-01T09:00:00Z","resolutiondate":null,
           "statuscategorychangedate":"2026-03-02T09:00:00Z","worklog":{"startAt":0,"total":0,"worklogs":[]}
         }}],"isLast":true}
@@ -102,6 +102,7 @@ public class JiraImportTests
         Assert.Equal("bob", task.Entries[1].AuthorId);
         Assert.Equal(7, task.Created.Hour);
         Assert.Equal(TimeSpan.Zero, task.Created.Offset);
+        Assert.Null(task.Resolved);
         Assert.False(task.ByStatus);
         Assert.True(store.Saved.Issues[1].ByStatus);
         Assert.Empty(store.Saved.Issues[1].Entries);

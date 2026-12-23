@@ -153,6 +153,32 @@ public class ExportTests
         Assert.Empty(book.Worksheet("Обзор").ConditionalFormats);
     }
 
+    /// <summary>Новая задача без часов выгружается без фиктивной даты и длительности только за период создания.</summary>
+    [Fact]
+    public async Task ExportsOpenIssueWithoutResolution()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        Issue open = TaskRow("P-1") with { Created = START, Status = "Open", Resolved = null, ByStatus = false };
+        setup.Reports.Saved = Page(open);
+        IndexModel page = setup.Page<IndexModel>();
+        ExportQuery query = Query() with { Created = true, Author = null, Entries = 0, Seconds = 0 };
+
+        // Act
+        IActionResult result = await page.OnPostExportAsync(query, _ct);
+        IActionResult done = await page.OnPostExportAsync(query with { Created = false, Done = true }, _ct);
+        IActionResult before = await page.OnPostExportAsync(query with { Start = START.AddDays(-1), End = START }, _ct);
+
+        // Assert
+        Assert.True(setup.Reports.Reads[0]!.Created);
+        using XLWorkbook book = new(new MemoryStream(Assert.IsType<FileContentResult>(result).FileContents));
+        IXLWorksheet tasks = book.Worksheet("Задачи");
+        Assert.Equal("Open", tasks.Cell("I5").GetString());
+        Assert.All(tasks.Range("M5:O5").Cells(), cell => Assert.True(cell.IsEmpty()));
+        Assert.IsType<JsonResult>(done);
+        Assert.IsType<JsonResult>(before);
+    }
+
     /// <summary>Отказывает до чтения данных без прав или при ошибках параметров.</summary>
     [Fact]
     public async Task RejectsInvalidRequestsBeforeReading()
@@ -166,6 +192,7 @@ public class ExportTests
         IActionResult guest = await setup.Page<IndexModel>(null).OnPostExportAsync(query, _ct);
         IActionResult visitor = await setup.Page<IndexModel>("other").OnPostExportAsync(query, _ct);
         IActionResult empty = await page.OnPostExportAsync(query with { Keys = [] }, _ct);
+        IActionResult conflict = await page.OnPostExportAsync(query with { Created = true, Done = true }, _ct);
         IActionResult badZone = await page.OnPostExportAsync(query with { TimeZone = "wrong/zone" }, _ct);
         IActionResult duplicate = await page.OnPostExportAsync(query with { Keys = ["P-1", "P-1"] }, _ct);
         IActionResult oversized = await page.OnPostExportAsync(query with { Entries = 1048576 }, _ct);
@@ -176,6 +203,7 @@ public class ExportTests
         Error(guest, 401);
         Error(visitor, 401);
         Error(empty, 400);
+        Error(conflict, 400);
         Error(badZone, 400);
         Error(duplicate, 400);
         Error(oversized, 400);

@@ -275,6 +275,7 @@ public class ReportWriter(
             Type = issue.Type,
             TypeId = issue.TypeId,
             Status = issue.Status,
+            StatusId = issue.StatusId,
             Priority = issue.Priority,
             PriorityColor = issue.PriorityColor,
             AssigneeId = issue.AssigneeId,

@@ -4,6 +4,7 @@ import type { ProjectGroup } from "../state/groups.js";
 import type { ChartType } from "../state/preferences.js";
 import type { Row } from "../state/report.js";
 import { ChartMotion } from "./chartMotion.js";
+import { addProjectIcon, addTypeIcon } from "./identity.js";
 
 const percent = new Intl.NumberFormat("ru-RU", { style: "percent", maximumFractionDigits: 1 });
 
@@ -25,8 +26,16 @@ function breakdown(series: ChartSeries[], spent: number, projects: boolean) {
     const rows = series.map((item, index) => {
         const row = node("button", "chart-item");
         row.dataset.series = String(index);
-        if (projects) row.dataset.drill = item.key;
-        else row.dataset.key = item.key;
+        const icon = node("span", "chart-icon");
+        icon.setAttribute("aria-hidden", "true");
+        icon.dataset.initial = (item.issueType?.name || item.name || item.key).trim().charAt(0).toUpperCase();
+        if (item.issueType) {
+            row.dataset.key = item.key;
+            addTypeIcon(icon, item.issueType.id, item.issueType.name);
+        } else {
+            row.dataset.drill = item.key;
+            addProjectIcon(icon, item.key, item.name);
+        }
         const label = node("span", "chart-name truncate");
         label.append(node("strong", "", item.key));
         if (item.name !== item.key) label.append(" " + item.name);
@@ -34,7 +43,7 @@ function breakdown(series: ChartSeries[], spent: number, projects: boolean) {
         const share = item.spent / spent;
         row.style.setProperty("--series", color(index));
         row.style.setProperty("--share", share * 100 + "%");
-        row.append(label, node("strong", "chart-spent", hours(item.spent)),
+        row.append(icon, label, node("strong", "chart-spent", hours(item.spent)),
             node("span", "chart-share", shareLabel(share)));
         scroll.append(row);
         return row;

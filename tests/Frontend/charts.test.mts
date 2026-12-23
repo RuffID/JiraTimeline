@@ -117,7 +117,15 @@ test("графики используют все страницы, сохран�
     assert.match(pane.textContent, /1 ч 40 мин/);
     assert.doesNotMatch(pane.textContent, /Остальные/);
     assert.equal(pane.querySelectorAll("[data-key]").length, 51);
-    assert.equal(pane.querySelectorAll("[data-key]")[0].dataset.key, "Q-1");
+    const firstTask = pane.querySelectorAll("[data-key]")[0];
+    assert.equal(firstTask.dataset.key, "Q-1");
+    const [typeIcon] = firstTask.querySelectorAll("img");
+    assert.equal(typeIcon.src, "?handler=TypeIcon&id=1");
+    assert.equal(typeIcon.title, "Task");
+    assert.equal(typeIcon.loading, "lazy");
+    pane.onclick({ target: typeIcon });
+    assert.equal(field("discuss").dataset.issue, "Q-1");
+    field("drawer").close();
     field("table").onclick();
     assert.equal(field("page").textContent, "51–52 из 52");
     assert.equal(field("paging").hidden, false);
@@ -133,7 +141,11 @@ test("графики используют все страницы, сохран�
     assert.match(sectors[0].attributes.get("d"), /^M50 7 A43 43 0 0 1 .* 93$/);
     assert.match(pane.textContent, /Portal/);
     const project = pane.querySelectorAll("button").find(item => item.dataset.drill === "Q");
-    pane.onclick({ target: project.children[0] });
+    const [projectIcon] = project.querySelectorAll("img");
+    assert.equal(projectIcon.src, "?handler=ProjectIcon&key=Q");
+    assert.equal(projectIcon.title, "Queue");
+    assert.equal(projectIcon.alt, "");
+    pane.onclick({ target: projectIcon });
     assert.equal(field("return").hidden, false);
     assert.equal(field("hours").textContent, "50 мин");
     const [task] = pane.querySelectorAll("path");
@@ -169,6 +181,29 @@ test("графики используют все страницы, сохран�
     assert.equal(fetch.mock.callCount(), 0);
 });
 
+test("легенда сохраняет тип после сортировки и подпись при отсутствии иконки", t => {
+    const { document } = installDom(t);
+    document.createElementNS = (_, tag) => new ElementStub(tag);
+    const tasks = [
+        { ...issue("P-1", 60), type: "Задача", typeId: null },
+        { ...issue("P-2", 120), type: "Ошибка", typeId: "7" }
+    ];
+    const rows = selectRows(tasks, period("day", +date), { ...defaults(), order: "key", descending: false });
+    const chart = reportChart("ring", { spent: 180, values: [], parts: [] }, rows);
+    const [first, second] = chart.querySelectorAll("button");
+    const [icon] = first.querySelectorAll("img");
+    assert.equal(icon.src, "?handler=TypeIcon&id=7");
+    assert.equal(first.dataset.key, "P-2");
+    assert.equal(first.children[0].dataset.initial, "О");
+    const title = first.textContent;
+    icon.onerror();
+    assert.equal(first.children[0].children.length, 0);
+    assert.equal(first.textContent, title);
+    assert.equal(second.children[0].dataset.initial, "З");
+    assert.equal(second.querySelectorAll("img").length, 0);
+    assert.equal(second.dataset.key, "P-1");
+});
+
 test("кольцо показывает все проекты, связывает сектор со строкой и восстанавливает итог", t => {
     const { document } = installDom(t);
     document.createElementNS = (_, tag) => new ElementStub(tag);
@@ -201,7 +236,7 @@ test("кольцо показывает все проекты, связывае�
     svg.onpointerleave();
     assert.equal(center.textContent, "Всего списано1 ч 40 мин");
     assert.equal(rows[0].classList.contains("selected"), false);
-    list.onpointerover({ target: rows[3].children[0] });
+    list.onpointerover({ target: rows[3].querySelectorAll("img")[0] });
     assert.equal(sectors[3].classList.contains("selected"), true);
     assert.equal(scroll.scrollTop, 0);
     list.onpointerleave();

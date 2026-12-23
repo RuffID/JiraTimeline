@@ -63,7 +63,7 @@ export function bindChoices() {
         caption.htmlFor = search.id;
         const list = node("div", "choice-list");
         popup.append(caption, search);
-        if (isType(select.id)) {
+        if (isType(select.id) || select.id === "status") {
             const merge = node("button", "control");
             merge.type = "button";
             const updateLabel = () => {
@@ -72,7 +72,7 @@ export function bindChoices() {
             popup.addEventListener("toggle", updateLabel);
             merge.onclick = () => {
                 const mode = typeModes.get(select);
-                if (!mode) throw new Error("Не настроена группировка типов для " + select.id);
+                if (!mode) throw new Error("Не настроена группировка для " + select.id);
                 mode.toggle();
                 updateLabel();
                 populate();

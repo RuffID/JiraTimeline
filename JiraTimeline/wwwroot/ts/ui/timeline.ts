@@ -1,4 +1,4 @@
-import { addProjectIcon, addTypeIcon } from "./identity.js";
+import { addProjectIcon, addTypeIcon, statusTone } from "./identity.js";
 import type { ProjectGroup } from "../state/groups.js";
 import { dateLabel, hours, node } from "../shared/dom.js";
 import { position, ticks, type Period, type Tick } from "../state/range.js";
@@ -24,19 +24,21 @@ function scale(range: Period, parts: Tick[]) {
     return band;
 }
 
-function track(row: Row, range: Period, parts: Tick[], lines: HTMLElement, values: number[], peak: number): HTMLElement {
+function track(row: Row, range: Period, parts: Tick[], lines: HTMLElement, values: number[], peak: number, snapshot: number): HTMLElement {
     const lane = node("div", "lane");
     lane.append(lines.cloneNode(true));
     const from = Date.parse(row.issue.created);
-    const to = Date.parse(row.issue.resolved);
+    const to = row.issue.resolved ? Date.parse(row.issue.resolved) : Math.max(from, snapshot);
     if (to >= range.start && from < range.end) {
         const bar = node("span", "interval");
-        bar.title = dateLabel(row.issue.created) + " → " + dateLabel(row.issue.resolved);
+        statusTone(bar, row.issue.statusColor);
+        const resolution = row.issue.resolved ? dateLabel(row.issue.resolved) : "Не решена";
+        bar.title = row.issue.status + " · " + dateLabel(row.issue.created) + " → " + resolution;
         bar.classList.toggle("past", from < range.start);
-        bar.classList.toggle("future", to >= range.end);
+        bar.classList.toggle("future", !row.issue.resolved || to >= range.end);
         place(bar, range, from, to);
         lane.append(bar);
-        if (to < range.end) {
+        if (row.issue.resolved && to < range.end) {
             const end = node("span", "finish");
             end.title = (row.issue.byStatus ? "Переход в «Готово» " : "Решение ") + dateLabel(row.issue.resolved);
             place(end, range, to);
@@ -73,7 +75,7 @@ function projectTrack(key: string, values: number[], range: Period, parts: Tick[
     return lane;
 }
 
-export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): HTMLElement {
+export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[], snapshot = range.end): HTMLElement {
     const parts = ticks(range);
     const board = node("div", "board");
     const width = parts.length <= 14 ? 82 : 42;
@@ -123,7 +125,7 @@ export function timeline(rows: Row[], range: Period, groups?: ProjectGroup[]): H
         title.append(key, node("span", "truncate", task.summary));
         const amount = node("span", "amount", hours(row.spent));
         amount.title = "За всё время · " + hours(total(task.entries));
-        item.append(title, track(row, range, parts, lines, amounts[index], peak), amount);
+        item.append(title, track(row, range, parts, lines, amounts[index], peak, snapshot), amount);
         board.append(item);
     }
     return board;
