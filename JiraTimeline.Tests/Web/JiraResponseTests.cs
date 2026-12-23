@@ -25,9 +25,11 @@ public class JiraResponseTests
         const string page = """
             {"issues":[
               {"id":"1","key":"P-1","fields":{"summary":"New","project":{"key":"P"},"issuetype":{"name":"Task"},
+               "comment":{"startAt":0,"total":0,"comments":[]},
                "status":{"id":"11","name":"Same","statusCategory":{"key":"new"}},"created":"2026-03-01T00:00:00Z",
                "worklog":{"startAt":0,"total":0,"worklogs":[]}}},
               {"id":"2","key":"P-2","fields":{"summary":"Closed","project":{"key":"P"},"issuetype":{"name":"Task"},
+               "comment":{"startAt":0,"total":0,"comments":[]},
                "status":{"id":"12","name":"Same","statusCategory":{"key":"done"}},"created":"2026-03-01T00:00:00Z",
                "statuscategorychangedate":"2026-03-02T00:00:00Z","worklog":{"startAt":0,"total":0,"worklogs":[]}}}
             ],"isLast":true}

@@ -18,8 +18,11 @@ function noteHeader(button: HTMLButtonElement) {
     el("note-amount").textContent = button.dataset.amount ?? "";
 }
 
-/** Смена отчёта проверяет доступность и обновляет заголовок без новых запросов комментариев. */
-export function refreshDiscussion(available: boolean) {
+let reloadDiscussion: () => void;
+let reloadWorklog: (button: HTMLButtonElement) => void;
+
+/** После смены редакции читаем только открытый диалог через кэш новой редакции. */
+export function refreshDiscussion(available: boolean, changed = false) {
     const discussion = el<HTMLDialogElement>("discussion");
     const note = el<HTMLDialogElement>("note");
     const preview = el<HTMLDialogElement>("preview");
@@ -29,11 +32,14 @@ export function refreshDiscussion(available: boolean) {
         if (note.open) note.close();
         return false;
     }
+    if (discussion.open && changed) reloadDiscussion();
     if (!note.open) return false;
     const button = Array.from(el("details").querySelectorAll<HTMLButtonElement>("[data-log]"))
         .find(item => item.dataset.log === note.dataset.currentLog);
-    if (button) noteHeader(button);
-    else note.close();
+    if (button) {
+        noteHeader(button);
+        if (changed) reloadWorklog(button);
+    } else note.close();
     return !button;
 }
 
@@ -66,9 +72,12 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
     el("details").onclick = event => {
         if (!(event.target instanceof Element)) return;
         const button = event.target.closest<HTMLButtonElement>("[data-log]");
-        const key = button?.dataset.issue;
-        const id = button?.dataset.log;
-        if (!button || !key || !id) return;
+        if (button) reloadWorklog(button);
+    };
+    reloadWorklog = button => {
+        const key = button.dataset.issue;
+        const id = button.dataset.log;
+        if (!key || !id) return;
         noteHeader(button);
         note.dataset.currentLog = id;
         content.textContent = "Загрузка…";
@@ -157,8 +166,22 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     let descending = true;
     let request = 0;
     let key = "";
+    let activePage = 0;
+    let activeStart = 0;
+
+    reloadDiscussion = () => {
+        const selected = el("discuss").dataset.issue;
+        if (!selected) return;
+        key = selected;
+        el("discussion-key").textContent = key;
+        pages.length = 0;
+        expected = undefined;
+        void show(activeStart, activePage);
+    };
 
     async function show(start: number, index: number, refresh = false) {
+        activeStart = start;
+        activePage = index;
         const sequence = ++request;
         const keep = refresh && !!loaded.textContent;
         const hadNext = !next.disabled;
@@ -174,6 +197,10 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
                 { key, start: String(start), descending: String(descending) }, refresh, token);
             if (sequence !== request || !dialog.open) return;
             const page = result.value;
+            if (index && !page.comments.length && start >= page.total) {
+                firstPage();
+                return;
+            }
             if (refresh) {
                 if (index === 0) resetPages();
                 else pages.length = history.length = index;

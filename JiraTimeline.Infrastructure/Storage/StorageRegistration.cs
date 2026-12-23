@@ -31,6 +31,7 @@ public static class StorageRegistration
         services.AddScoped<IDetailStore, DetailStore>();
         services.AddScoped<ICommentCache, CommentCache>();
         services.AddScoped<IScheduleStore, ScheduleStore>();
+        services.AddScoped<IWebhookInbox, WebhookInbox>();
         services.AddScoped<IIconStore, IconStore>();
 
         services.AddRelationalMaintenance<TimelineContext>();

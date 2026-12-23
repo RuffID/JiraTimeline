@@ -12,7 +12,8 @@ namespace JiraTimeline.Infrastructure.Jira;
 public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     PriorityCache? cache = null, TimeProvider? clock = null) : IJiraSource
 {
-    private const string FIELDS = "summary,project,issuetype,status,priority,assignee,created,resolutiondate,statuscategorychangedate";
+    private const string FIELDS = "summary,project,issuetype,status,priority,assignee,created,resolutiondate,statuscategorychangedate,"
+        + "description,creator,updated,comment,attachment";
     private bool _authenticated;
     public string Site => options.Value.Site;
 
@@ -115,15 +116,17 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     {
         const string JQL = "created <= now() ORDER BY created ASC, key ASC";
         HashSet<string> entries = [];
+        IssueContentReader content = new(client);
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(JQL, FIELDS + ",worklog", ct))
         {
             string key = Required(row, "key");
             JsonElement fields = row.GetProperty("fields");
-            List<TimeEntry> logs = await ReadEntriesAsync(key, fields, entries, ct);
+            string id = Required(row, "id");
+            List<TimeEntry> logs = await ReadEntriesAsync(id, fields, entries, ct);
             string? color = await palette.FindAsync(fields, ct);
             Issue issue = ParseIssue(key, fields, logs, color);
-            yield return issue with { JiraId = Required(row, "id") };
+            yield return issue with { JiraId = id, Content = await content.ReadAsync(id, fields, ct) };
         }
     }
 
@@ -150,9 +153,10 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
         PriorityPalette palette = new(client, cache);
         string? color = await palette.FindAsync(fields, ct);
-        List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct, expectedIssue: id);
+        List<TimeEntry> logs = await ReadEntriesAsync(id, default, [], ct);
+        IssueContent content = await new IssueContentReader(client).ReadAsync(id, fields, ct);
 
-        return ParseIssue(currentKey, fields, logs, color) with { JiraId = id };
+        return ParseIssue(currentKey, fields, logs, color) with { JiraId = id, Content = content };
     }
 
     /// <inheritdoc />
@@ -168,6 +172,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         int minutes = Math.Max(1, (int)Math.Ceiling(elapsed.TotalMinutes));
         string jql = FormattableString.Invariant($"updated >= \"-{minutes}m\" AND created <= now() ORDER BY updated ASC, key ASC");
         List<Issue> issues = [];
+        IssueContentReader content = new(client);
         PriorityPalette palette = new(client, cache);
         await foreach (JsonElement row in SearchAsync(jql, FIELDS, ct))
         {
@@ -175,7 +180,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             JsonElement fields = row.GetProperty("fields");
             string? color = await palette.FindAsync(fields, ct);
             Issue issue = ParseIssue(Required(row, "key"), fields, [], color);
-            issues.Add(issue with { JiraId = id });
+            issues.Add(issue with { JiraId = id, Content = await content.ReadAsync(id, fields, ct) });
         }
 
         WorklogChanges reader = new(client);
@@ -183,9 +188,9 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <inheritdoc />
-    public Task<List<TimeEntry>> EntriesAsync(string key, CancellationToken ct)
+    public Task<List<TimeEntry>> EntriesAsync(string issueId, CancellationToken ct)
     {
-        return ReadEntriesAsync(key, default, [], ct);
+        return ReadEntriesAsync(issueId, default, [], ct);
     }
 
     /// <summary>Обходит выдачу Jira по курсору и отбрасывает неполный или нестабильный результат.</summary>
@@ -234,7 +239,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
     /// <summary>Использует вложенную первую страницу и догружает только недостающие записи.</summary>
     private async Task<List<TimeEntry>> ReadEntriesAsync(
-        string key, JsonElement fields, HashSet<string> seen, CancellationToken ct, string? expectedIssue = null)
+        string issueId, JsonElement fields, HashSet<string> seen, CancellationToken ct)
     {
         List<TimeEntry> entries = [];
         int? total = null;
@@ -250,7 +255,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             }
             else
             {
-                string resource = $"issue/{Uri.EscapeDataString(key)}/worklog?startAt={entries.Count}&maxResults=100";
+                string resource = $"issue/{Uri.EscapeDataString(issueId)}/worklog?startAt={entries.Count}&maxResults=100";
                 page = await GetAsync(resource, ct);
             }
 
@@ -264,8 +269,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
 
             foreach (JsonElement log in page.GetProperty("worklogs").EnumerateArray())
             {
-                if (expectedIssue is not null && log.TryGetProperty("issueId", out JsonElement owner)
-                    && owner.GetString() != expectedIssue)
+                if (log.TryGetProperty("issueId", out JsonElement owner) && owner.GetString() != issueId)
                 {
                     throw new InvalidDataException("Списание принадлежит другой задаче.");
                 }
@@ -303,7 +307,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         JsonElement author = log.GetProperty("author");
         return new TimeEntry(id, ParseDate(Required(log, "started")), seconds,
             Required(author, "accountId"), Required(author, "displayName"), null,
-            AvatarUrl(author), AccountType(author));
+            AvatarUrl(author), AccountType(author)) { Note = IssueContentReader.Note(log, "comment") };
     }
 
     /// <summary>Определяет завершение по категории Jira. У открытой задачи может остаться старая дата решения.</summary>
@@ -393,7 +397,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <summary>Отличает необязательные значения от отсутствующих обязательных полей.</summary>
-    private static string? Optional(JsonElement obj, string name)
+    internal static string? Optional(JsonElement obj, string name)
     {
         if (obj.TryGetProperty(name, out JsonElement value))
         {
@@ -404,7 +408,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <summary>Не допускает незаметной потери данных при изменении контракта Jira.</summary>
-    private static string Required(JsonElement obj, string name)
+    internal static string Required(JsonElement obj, string name)
     {
         string? value = Optional(obj, name);
         if (string.IsNullOrWhiteSpace(value))

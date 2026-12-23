@@ -30,9 +30,11 @@ public class IncrementalImportTests
         // Arrange
         const string page = """
             {"issues":[{"id":"1","key":"NEW-1","fields":{"summary":"New","project":{"key":"NEW"},
+             "comment":{"startAt":0,"total":0,"comments":[]},
              "issuetype":{"name":"Task"},"status":{"name":"Done","statusCategory":{"key":"done"}},
              "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}},
              {"id":"2","key":"P-2","fields":{"summary":"Reopened","project":{"key":"P"},
+             "comment":{"startAt":0,"total":0,"comments":[]},
              "issuetype":{"name":"Task"},"status":{"id":"8","name":"Active","statusCategory":{"key":"indeterminate"}},
              "created":"2026-03-01T10:00:00Z"}}],
              "nextPageToken":"a+b","isLast":false}
@@ -82,6 +84,7 @@ public class IncrementalImportTests
         Assert.Empty(batch.Report.Issues[2].Entries);
         Assert.Equal(["11", "44"], batch.Report.Issues[0].Entries.Select(entry => entry.Id).Order());
         Assert.Null(batch.Report.Issues[0].Entries.Single(entry => entry.Id == "11").Comment);
+        Assert.Equal("changed", batch.Report.Issues[0].Entries.Single(entry => entry.Id == "11").Note?.Body?.Text);
         Assert.Equal(0, setup.Details.Writes);
         Assert.Equal(Now, batch.Checkpoint?.Started);
         Assert.Equal(Now.AddHours(-1), batch.ExpectedStart);
@@ -141,6 +144,8 @@ public class IncrementalImportTests
         const string page = """
             {"issues":[{"id":"1","key":"P-1","fields":{"summary":"New","project":{"key":"P"},
              "issuetype":{"name":"Task"},"status":{"name":"Open","id":"7","statusCategory":{"key":"new"}},
+             "comment":{"startAt":0,"total":0,"comments":[]},
+             "attachment":[{"id":"42","filename":"x.zip","size":55,"created":"2026-03-01T10:00:00Z"}],
              "created":"2026-03-01T10:00:00Z"}}],"isLast":true}
             """;
         string entries = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
@@ -151,8 +156,9 @@ public class IncrementalImportTests
         await setup.Services.GetRequiredService<SyncService>().RunAsync(_ct);
 
         // Assert
-        Assert.EndsWith("issue/P-1/worklog?startAt=0&maxResults=100", setup.Transport.Paths.Last());
+        Assert.EndsWith("issue/1/worklog?startAt=0&maxResults=100", setup.Transport.Paths.Last());
         Issue issue = Assert.Single(setup.Reports.Saved!.Issues);
+        Assert.Equal("42", Assert.Single(issue.Content!.Attachments).Id);
         Assert.Null(issue.Resolved);
         Assert.Equal("7", issue.StatusId);
         Assert.Equal("1", issue.JiraId);
@@ -167,7 +173,12 @@ public class IncrementalImportTests
         // Arrange
         const string updates = """{"lastPage":true,"values":[{"worklogId":11}]}""";
         await using PageServices setup = new(transport: Transport(new([PROFILE, EMPTY, updates, NO_LOGS, "[" + LOG + "]"])));
-        Seed(setup, [TaskRow("1", [new TimeEntry("11", Now.AddHours(-2), 120, "a", "Alex", "changed")])]);
+        JiraBody body = new(JsonSerializer.SerializeToElement("changed"), "changed");
+        TimeEntry prior = new("11", Now.AddHours(-2), 120, "a", "Alex")
+        {
+            Note = new JiraNote(body, null, null, null, null, null)
+        };
+        Seed(setup, [TaskRow("1", [prior])]);
 
         // Act
         await setup.Services.GetRequiredService<SyncService>().RunAsync(_ct);
@@ -268,6 +279,7 @@ public class IncrementalImportTests
         const string page = """
             {"issues":[{"id":"1","key":"P-1","fields":{"summary":"New","project":{"key":"P"},
              "issuetype":{"name":"Task"},"priority":{"id":"3","name":"High"},
+             "comment":{"startAt":0,"total":0,"comments":[]},
              "status":{"name":"Done","statusCategory":{"key":"done"}},
              "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}}],"isLast":true}
             """;

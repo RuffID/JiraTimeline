@@ -21,6 +21,7 @@
 !JiraTimeline/wwwroot/css/**/*.css
 !JiraTimeline/wwwroot/favicon.svg
 !JiraTimeline/wwwroot/lib/bootstrap/**
+!JiraTimeline/wwwroot/lib/signalr/**
 **/bin
 **/obj
 **/artifacts

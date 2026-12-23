@@ -11,6 +11,12 @@ public record Issue(
     [property: JsonIgnore] string? AssigneeAccountType = null, string? StatusId = null)
 {
     /// <summary>Постоянный ID Jira сохраняется при смене ключа или проекта.</summary>
-    [JsonIgnore]
     public string? JiraId { get; init; }
+
+    /// <summary>Редакция для обновления открытого обсуждения, без передачи самого документа.</summary>
+    public Guid? ContentRevision { get; init; }
+
+    /// <summary>Заполняется только для импорта и внутреннего сравнения снимков.</summary>
+    [JsonIgnore]
+    public IssueContent? Content { get; init; }
 }

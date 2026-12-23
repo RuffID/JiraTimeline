@@ -7,7 +7,32 @@ public class SyncQueue
 {
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _signal = new(0, 1);
+    private readonly SemaphoreSlim _publication = new(1, 1);
     private SyncState _state = new(false, 0, null, 0);
+
+    /// <summary>Ручная или плановая команда может ждать текущий вебхук. Вебхук уступает уже принятой команде.</summary>
+    internal async Task<bool> ExecuteAsync(Func<Task> run, bool webhook, CancellationToken ct)
+    {
+        if (webhook && Current().Running)
+        {
+            return false;
+        }
+
+        if (!await _publication.WaitAsync(webhook ? 0 : Timeout.Infinite, ct))
+        {
+            return false;
+        }
+
+        try
+        {
+            await run();
+            return true;
+        }
+        finally
+        {
+            _publication.Release();
+        }
+    }
 
     /// <summary>Принимает запрос только после завершения предыдущей загрузки.</summary>
     public ServiceResult<SyncState> Start(bool projectsOnly = false, DateOnly? scheduledFor = null,

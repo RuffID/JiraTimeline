@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="~/css/insights.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/motion.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/themes.css" asp-append-version="true" />
+    <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
     <script type="module" src="~/dist/pages/index.js" asp-append-version="true"></script>
 </head>
 <body>
@@ -55,7 +56,7 @@
 <div data-warning class="notice" role="alert" hidden></div>
 <div data-change class="notice" role="status" hidden></div>
 
-<div data-app data-login-url="@Url.Page("/Login")" hidden>
+<div data-app data-login-url="@Url.Page("/Login")" data-hub-url="@Url.Content("~/hubs/report")" hidden>
     <div class="sync-progress" data-progress role="progressbar" aria-label="Обновление отчёта" hidden></div>
     <header class="masthead">
         <div class="wrap d-flex align-items-center gap-2">

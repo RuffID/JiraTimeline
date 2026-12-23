@@ -50,10 +50,16 @@ public class ExportTests
         // Arrange
         await using PageServices setup = new();
         IndexModel page = setup.Page<IndexModel>();
+        JiraBody body = new(JsonSerializer.SerializeToElement("private-adf"), "private-text");
+        JiraNote note = new(body, START, null, null, null, false);
         Issue first = TaskRow("P-1", new TimeEntry("1", START.AddSeconds(-1), 100, "a", "Ирина"),
-            new TimeEntry("2", START.ToUniversalTime(), 90061, "a", "Ирина", "скрытый комментарий"),
+            new TimeEntry("2", START.ToUniversalTime(), 90061, "a", "Ирина", "скрытый комментарий") { Note = note },
             new TimeEntry("3", START, 500, "b", "Ирина"),
-            new TimeEntry("4", START.AddDays(1), 100, "a", "Ирина"));
+            new TimeEntry("4", START.AddDays(1), 100, "a", "Ирина")) with
+        {
+            Content = new IssueContent(body, null, START, [new JiraDiscussionItem("c", null, note)],
+                [new JiraAttachment("12", "private-file", 100, null, START, null)])
+        };
         Issue second = TaskRow("Q-2", new TimeEntry("5", START.AddHours(1), 1, "a", "Ирина"));
         setup.Reports.ReadPage = window =>
         {
@@ -83,6 +89,8 @@ public class ExportTests
             .Validate(document, _ct).Select(error => $"{error.Path?.XPath} {error.Description}").ToArray();
         Assert.True(errors.Length == 0, string.Join(Environment.NewLine, errors));
         using XLWorkbook book = new(new MemoryStream(file.FileContents));
+        Assert.DoesNotContain(book.Worksheets.SelectMany(sheet => sheet.CellsUsed()),
+            cell => cell.GetString().Contains("private-"));
         Assert.Equal(["Обзор", "Проекты", "Задачи", "Списания", "Авторы"], book.Worksheets.Select(sheet => sheet.Name));
         IXLWorksheet summary = book.Worksheet("Обзор");
         Assert.Equal(TimeSpan.FromSeconds(90062), summary.Cell("A5").GetTimeSpan());

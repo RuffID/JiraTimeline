@@ -16,6 +16,7 @@ public class IssueRefreshTests
     private const string PROFILE = """{"accountId":"owner"}""";
     private const string CARD = """
         {"id":"101","key":"P-1","fields":{"summary":"Revised","project":{"key":"P"},
+         "comment":{"startAt":0,"total":0,"comments":[]},"description":"private",
          "issuetype":{"name":"Task","id":"7"},"status":{"name":"Closed","statusCategory":{"key":"done"}},
          "priority":{"name":"High"},"assignee":{"displayName":"Alex","accountId":"a"},
          "created":"2026-03-01T10:00:00Z","resolutiondate":"2026-03-05T08:00:00Z"}}
@@ -28,7 +29,7 @@ public class IssueRefreshTests
     private static readonly DateTimeOffset Now = new(2026, 3, 5, 9, 0, 0, TimeSpan.Zero);
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
-    /// <summary>Учитывает новые, изменённые и удалённые списания во всех страницах без запроса комментариев.</summary>
+    /// <summary>Обновляет приватное содержимое и все страницы списаний одной задачи.</summary>
     [Fact]
     public async Task ReplacesOneIssueWithAllWorklogs()
     {
@@ -64,7 +65,7 @@ public class IssueRefreshTests
         Assert.Equal(4, transport.Paths.Count);
         Assert.Equal("/rest/api/3/myself", transport.Paths[0]);
         Assert.StartsWith("/rest/api/3/issue/101?fields=summary,", transport.Paths[1]);
-        Assert.DoesNotContain("comment", transport.Paths[1]);
+        Assert.Contains("comment,attachment", transport.Paths[1]);
         Assert.Equal("/rest/api/3/issue/101/worklog?startAt=0&maxResults=100", transport.Paths[2]);
         Assert.Equal("/rest/api/3/issue/101/worklog?startAt=1&maxResults=100", transport.Paths[3]);
         ImportBatch batch = Assert.IsType<ImportBatch>(setup.Reports.Batch);
@@ -80,6 +81,8 @@ public class IssueRefreshTests
         Assert.Equal(["11", "33"], issue.Entries.Select(item => item.Id));
         Assert.Equal(240, issue.Entries.Sum(item => item.Seconds));
         Assert.All(issue.Entries, item => Assert.Null(item.Comment));
+        Assert.Equal("private", issue.Content?.Description?.Text);
+        Assert.Contains(issue.Entries, item => item.Note?.Body?.Text == "ignored");
         Assert.Equal(["a", "b"], batch.Users.Select(user => user.AccountId).Order());
         Assert.Equal(0, setup.Details.Writes);
         Assert.Null(setup.Attempt);
@@ -146,6 +149,89 @@ public class IssueRefreshTests
         Assert.Equal("11", Assert.Single(issue.Entries).Id);
         Assert.Equal("P-1", Assert.Single(batch.Originals!).Key);
         Assert.Equal(saved.Version, batch.IssueVersion);
+    }
+
+    /// <summary>Вебхук перечитывает перемещённую задачу по ID, включая правки и удаления приватных данных.</summary>
+    [Fact]
+    public async Task ReconcilesWebhookAgainstLatestIssueAndReplaysWithoutPublication()
+    {
+        // Arrange
+        string moved = CARD.Replace("P-1", "P-9");
+        string comment = """{"id":"5","created":"2026-03-05T07:00:00Z","body":"edited"}""";
+        string discussion = moved.Replace("\"total\":0,\"comments\":[]", "\"total\":1,\"comments\":[" + comment + "]");
+        string logs = """{"startAt":0,"total":1,"worklogs":[""" + LOG + "]}";
+        using ImageClient transport = Transport(PROFILE, discussion, logs, moved, EMPTY, moved, EMPTY);
+        await using PageServices setup = new(transport: transport);
+        Report saved = Seed(setup);
+        SyncService sync = setup.Services.GetRequiredService<SyncService>();
+
+        // Act
+        Assert.True(await sync.TryWebhookAsync("101", _ct));
+        ImportBatch first = Assert.IsType<ImportBatch>(setup.Reports.Batch);
+        Issue current = Assert.Single(first.Report.Issues);
+
+        // Assert
+        Assert.Equal("P-1", Assert.Single(first.Originals!).Key);
+        Assert.Equal("P-9", current.Key);
+        Assert.Equal("edited", Assert.Single(current.Content!.Comments).Note.Body?.Text);
+        Assert.Equal("ignored", Assert.Single(current.Entries).Note?.Body?.Text);
+        Assert.Equal(saved.Version, first.IssueVersion);
+
+        // Act
+        Assert.True(await sync.TryWebhookAsync("101", _ct));
+        ImportBatch removed = Assert.IsType<ImportBatch>(setup.Reports.Batch);
+        Issue latest = Assert.Single(removed.Report.Issues);
+        Assert.True(await sync.TryWebhookAsync("101", _ct));
+
+        // Assert
+        Assert.Empty(latest.Entries);
+        Assert.Empty(latest.Content!.Comments);
+        Assert.Same(removed, setup.Reports.Batch);
+        Assert.Null(removed.Checkpoint);
+        Assert.Null(setup.Attempt);
+    }
+
+    /// <summary>Команда, принятая во время вебхука, проверяет версию уже после публикации.</summary>
+    [Fact]
+    public async Task SerializesRestoreQueuedDuringWebhookRead()
+    {
+        // Arrange
+        Queue<string> replies = new([PROFILE, CARD, EMPTY]);
+        Task? restore = null;
+        Action? start = null;
+        using ImageClient transport = new()
+        {
+            Reply = (request, _) =>
+            {
+                if (replies.Count == 2)
+                {
+                    start!();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(replies.Dequeue(), Encoding.UTF8, "application/json")
+                };
+            }
+        };
+        await using PageServices setup = new(transport: transport);
+        Report saved = Seed(setup);
+        start = () =>
+        {
+            setup.Queue.Start(restoreVersion: saved.Version);
+            restore = RunAsync(setup);
+        };
+
+        // Act
+        bool processed = await setup.Services.GetRequiredService<SyncService>().TryWebhookAsync("101", _ct);
+        Exception? error = await Record.ExceptionAsync(() => restore!);
+
+        // Assert
+        Assert.True(processed);
+        Assert.IsType<InvalidOperationException>(error);
+        Assert.False(setup.Reports.Restored);
+        Assert.Equal("Revised", Assert.Single(setup.Reports.Saved!.Issues).Summary);
     }
 
     /// <summary>Уже актуальная задача не вытесняет предыдущую резервную копию.</summary>

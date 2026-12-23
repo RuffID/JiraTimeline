@@ -48,22 +48,24 @@ public class ReportStore(
     }
 
     /// <inheritdoc />
-    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct)
+    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct, string? jiraId = null)
     {
         IQueryable<IssueRow> selected = imports.Query(asNoTracking: true).Where(row => row.Site == site)
-            .SelectMany(row => row.Issues).Where(issue => issue.Key == key);
+            .SelectMany(row => row.Issues)
+            .Where(issue => jiraId == null || issue.JiraId == null ? issue.Key == key : issue.JiraId == jiraId);
 
         return ForMerge(selected).SingleOrDefaultAsync(ct);
     }
 
-    /// <summary>Сохраняет постоянный ID для сравнения, исключая комментарии и данные профилей.</summary>
+    /// <summary>Читает приватные поля только для внутреннего сравнения, без кэша просмотров и профилей.</summary>
     private static IQueryable<Issue> ForMerge(IQueryable<IssueRow> issues)
     {
         return issues.Select(issue => new Issue(issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,
             issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
             issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
-                entry.AuthorId, entry.Author, null, null, null)).ToList(),
-            issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null, issue.StatusId) { JiraId = issue.JiraId });
+                entry.AuthorId, entry.Author, null, null, null) { Note = entry.Note }).ToList(),
+            issue.StatusColor, issue.PriorityColor, issue.TypeId, null, null, issue.StatusId)
+            { JiraId = issue.JiraId, Content = issue.Content });
     }
 
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
@@ -86,7 +88,8 @@ public class ReportStore(
                     issue.AssigneeId, issue.Assignee, issue.Created, issue.Resolved, issue.ByStatus,
                     issue.Entries.Select(entry => new TimeEntry(entry.Id, entry.Started, entry.Seconds,
                         entry.AuthorId, entry.Author, null, null)).ToList(), issue.StatusColor, issue.PriorityColor,
-                    issue.TypeId, null, null, issue.StatusId)).ToList(), null);
+                    issue.TypeId, null, null, issue.StatusId)
+                    { JiraId = issue.JiraId, ContentRevision = issue.ContentRevision }).ToList(), null);
     }
 
     /// <inheritdoc />

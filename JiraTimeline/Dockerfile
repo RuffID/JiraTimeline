@@ -33,6 +33,9 @@ COPY JiraTimeline/ JiraTimeline/
 RUN dotnet publish JiraTimeline/JiraTimeline.csproj -c "$BUILD_CONFIGURATION" -a "$TARGETARCH" \
     --no-restore --no-self-contained -p:UseAppHost=false -o /publish \
     && test -s /publish/wwwroot/dist/pages/index.js \
+    && test -s /publish/wwwroot/dist/pages/updates.js \
+    && test -s /publish/wwwroot/lib/signalr/signalr.min.js \
+    && test -s /publish/wwwroot/lib/signalr/LICENSE.txt \
     && test -s /publish/wwwroot/dist/pages/login.js \
     && test -s /publish/wwwroot/lib/bootstrap/bootstrap.min.css \
     && test ! -e /publish/Config/config.json

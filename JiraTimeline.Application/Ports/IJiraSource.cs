@@ -23,5 +23,5 @@ public interface IJiraSource
     Task<JiraChanges> ChangesAsync(DateTimeOffset since, CancellationToken ct);
 
     /// <summary>Читает всю историю списаний задачи, впервые попавшей в отчёт.</summary>
-    Task<List<TimeEntry>> EntriesAsync(string key, CancellationToken ct);
+    Task<List<TimeEntry>> EntriesAsync(string issueId, CancellationToken ct);
 }

@@ -16,6 +16,7 @@
     "Password": ""
   },
   "Jira": {
+    "WebhookSecret": "",
     "Site": "https://your-team.atlassian.net",
     "Email": "",
     "ApiToken": ""

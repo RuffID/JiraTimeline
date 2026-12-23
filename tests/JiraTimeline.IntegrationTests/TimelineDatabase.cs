@@ -1,4 +1,5 @@
 using JiraTimeline.Application;
+using JiraTimeline.Application.Publishing;
 using JiraTimeline.Hosting;
 using JiraTimeline.Infrastructure.Jira;
 using JiraTimeline.Infrastructure.Storage;
@@ -19,7 +20,7 @@ public class TimelineDatabase : TimeProvider, IAsyncDisposable
     private readonly ServiceProvider _services;
 
     /// <summary>Регистрирует реальные хранилища без запуска обслуживающих процессов.</summary>
-    public TimelineDatabase(PostgresFixture fixture)
+    public TimelineDatabase(PostgresFixture fixture, IReportNotifier? notifier = null)
     {
         NpgsqlConnectionStringBuilder connection = new(fixture.Connection)
         {
@@ -38,6 +39,10 @@ public class TimelineDatabase : TimeProvider, IAsyncDisposable
         services.RemoveAll<IPostgresTools>();
         services.AddScoped<IPostgresTools>(_ => throw new InvalidOperationException("Обслуживание запрещено."));
         services.AddSingleton<TimeProvider>(this);
+        if (notifier is not null)
+        {
+            services.AddSingleton(notifier);
+        }
 
         _services = services.BuildServiceProvider(new ServiceProviderOptions
         {

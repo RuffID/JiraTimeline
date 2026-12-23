@@ -109,6 +109,9 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Note")
+                        .HasColumnType("jsonb");
+
                     b.Property<int>("Seconds")
                         .HasColumnType("integer");
 
@@ -198,6 +201,12 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
 
                     b.Property<bool>("ByStatus")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid?>("ContentRevision")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("Created")
                         .HasColumnType("timestamp with time zone");
@@ -362,6 +371,30 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                         {
                             t.HasCheckConstraint("OneSchedule", "\"Id\" = 1");
                         });
+                });
+
+            modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.WebhookRow", b =>
+                {
+                    b.Property<string>("Delivery")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("Due")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IssueId")
+                        .HasMaxLength(19)
+                        .HasColumnType("character varying(19)");
+
+                    b.HasKey("Delivery");
+
+                    b.HasIndex("Due", "IssueId")
+                        .HasFilter("\"IssueId\" IS NOT NULL");
+
+                    b.ToTable("JiraWebhooks", (string)null);
                 });
 
             modelBuilder.Entity("JiraTimeline.Infrastructure.Storage.Rows.EntryRow", b =>

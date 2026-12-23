@@ -16,6 +16,27 @@ public class SyncService(
     /// <summary>Фиксирует начало прохода только при успешной публикации всех его частей.</summary>
     public async Task RunAsync(CancellationToken ct, bool projectsOnly = false)
     {
+        await queue.ExecuteAsync(() => RunCommandAsync(ct, projectsOnly), false, ct);
+    }
+
+    /// <summary>При занятой очереди оставляет доставку в БД до следующего прохода.</summary>
+    public Task<bool> TryWebhookAsync(string issueId, CancellationToken ct)
+    {
+        return queue.ExecuteAsync(() => RefreshByIdAsync(issueId, ct), true, ct);
+    }
+
+    /// <summary>Читает все доступные данные через обычный клиент Jira, включая оставшиеся после удаления записи.</summary>
+    private async Task RefreshByIdAsync(string issueId, CancellationToken ct)
+    {
+        Guid version = await store.VersionAsync(source.Site, ct);
+        Issue current = await source.ReadIssueAsync(issueId, issueId, ct);
+        Issue? original = await store.IssueAsync(source.Site, current.Key, ct, issueId);
+        await PublishIssueAsync(original, current, version, ct);
+    }
+
+    /// <summary>Обрабатывает задание после завершения предыдущей публикации.</summary>
+    private async Task RunCommandAsync(CancellationToken ct, bool projectsOnly)
+    {
         SyncState job = queue.Current();
         if (job.IssueRefresh is { } refresh)
         {
@@ -133,7 +154,13 @@ public class SyncService(
 
         Issue original = refresh.Original;
         Issue current = await source.ReadIssueAsync(original.Key, original.JiraId, ct);
-        if (IssueMerge.SameContent(original, current))
+        await PublishIssueAsync(original, current, refresh.Version, ct);
+    }
+
+    /// <summary>Публикует только изменившуюся задачу, оставляя контрольную точку общей сверки на месте.</summary>
+    private async Task PublishIssueAsync(Issue? original, Issue current, Guid version, CancellationToken ct)
+    {
+        if (original is not null && IssueMerge.SameContent(original, current))
         {
             logger.LogInformation("Проверена одна задача Jira без изменений");
             return;
@@ -142,7 +169,8 @@ public class SyncService(
         List<Issue> issues = [current];
         IReadOnlyCollection<JiraUser> users = CollectUsers([], issues, current.Entries);
         Report report = new(source.Site, clock.GetUtcNow(), issues, null);
-        await publisher.PublishAsync(new ImportBatch(report, users, Originals: [original], IssueVersion: refresh.Version), ct);
+        IReadOnlyList<Issue> originals = original is null ? [] : [original];
+        await publisher.PublishAsync(new ImportBatch(report, users, Originals: originals, IssueVersion: version), ct);
         logger.LogInformation("Refreshed Jira issue with {Entries} worklogs", current.Entries.Count);
     }
 

@@ -1,0 +1,68 @@
+using JiraTimeline.Application;
+using JiraTimeline.Application.Models;
+
+namespace JiraTimeline.Hosting;
+
+/// <summary>Один потребитель на сайт. После остановки неподтверждённая задача будет прочитана заново.</summary>
+public class WebhookWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<WebhookWorker> logger)
+    : BackgroundService
+{
+    /// <inheritdoc />
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (await ProcessAsync(stoppingToken))
+                {
+                    continue;
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception failure)
+            {
+                logger.LogError("Очередь вебхуков Jira недоступна. Тип ошибки {Kind}", failure.GetType().Name);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(2), clock, stoppingToken);
+        }
+    }
+
+    /// <summary>Отмечает доставку только после успешной публикации или проверки неизменившейся задачи.</summary>
+    public async Task<bool> ProcessAsync(CancellationToken ct)
+    {
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        IWebhookInbox inbox = scope.ServiceProvider.GetRequiredService<IWebhookInbox>();
+        WebhookBatch? batch = await inbox.NextAsync(ct);
+        if (batch is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            // Контекст публикации после ошибки не используется для отметки повтора.
+            await using AsyncServiceScope job = scopes.CreateAsyncScope();
+            SyncService sync = job.ServiceProvider.GetRequiredService<SyncService>();
+            if (!await sync.TryWebhookAsync(batch.IssueId, ct))
+            {
+                return false;
+            }
+        }
+        catch (Exception failure) when (!ct.IsCancellationRequested)
+        {
+            TimeSpan delay = TimeSpan.FromSeconds(Math.Min(3600, 10 << Math.Min(batch.Attempts, 9)));
+            await inbox.RetryAsync(batch, delay, ct);
+            logger.LogWarning("Повтор вебхука Jira через {Delay} с. Тип ошибки {Kind}", delay.TotalSeconds, failure.GetType().Name);
+            return true;
+        }
+
+        await inbox.CompleteAsync(batch, ct);
+        logger.LogInformation("Обработано событий Jira {Count}", batch.Deliveries.Length);
+        return true;
+    }
+}

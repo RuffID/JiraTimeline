@@ -11,8 +11,8 @@ public interface IReportStore
     /// <summary>Читает затронутые задачи со списаниями для внутреннего слияния.</summary>
     Task<List<Issue>> AffectedAsync(string site, JiraChanges changes, CancellationToken ct);
 
-    /// <summary>Читает одну задачу текущего отчёта со всеми её списаниями независимо от периода.</summary>
-    Task<Issue?> IssueAsync(string site, string key, CancellationToken ct);
+    /// <summary>При известном ID ищет по нему, по ключу сопоставляет только старые строки без ID.</summary>
+    Task<Issue?> IssueAsync(string site, string key, CancellationToken ct, string? jiraId = null);
 
     /// <summary>Возвращает только снимок текущего источника.</summary>
     Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null);

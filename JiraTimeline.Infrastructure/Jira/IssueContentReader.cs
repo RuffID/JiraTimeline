@@ -1,0 +1,160 @@
+using System.Text.Json;
+using HttpClientLibrary.Abstractions;
+using JiraTimeline.Application.Models;
+using static JiraTimeline.Infrastructure.Jira.JiraReader;
+
+namespace JiraTimeline.Infrastructure.Jira;
+
+/// <summary>Собирает доступное содержимое задачи без запросов к адресам вложений и профилей.</summary>
+internal class IssueContentReader(IHttpApiClient client)
+{
+    private readonly HashSet<string> _attachments = [];
+    private readonly HashSet<string> _comments = [];
+
+    /// <summary>Проверяет принадлежность объектов и задаёт стабильный порядок независимо от выдачи Jira.</summary>
+    public async Task<IssueContent> ReadAsync(string id, JsonElement fields, CancellationToken ct)
+    {
+        List<JiraAttachment> attachments = [];
+        if (fields.TryGetProperty("attachment", out JsonElement files) && files.ValueKind != JsonValueKind.Null)
+        {
+            foreach (JsonElement file in files.EnumerateArray())
+            {
+                string fileId = CheckId(file, id, _attachments);
+                long size = file.GetProperty("size").GetInt64();
+                if (size < 0)
+                {
+                    throw new InvalidDataException("Некорректный размер вложения Jira.");
+                }
+
+                attachments.Add(new JiraAttachment(fileId, Required(file, "filename"), size, Optional(file, "mimeType"),
+                    ParseDate(Required(file, "created")), Author(file, "author")));
+            }
+        }
+
+        List<JiraDiscussionItem> comments = await CommentsAsync(id, fields, ct);
+        return new IssueContent(Body(fields, "description"), Author(fields, "creator"), Date(fields, "updated"),
+            comments.OrderBy(item => item.Note.Created).ThenBy(item => item.Id, StringComparer.Ordinal).ToList(),
+            attachments.OrderBy(file => file.Id, StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>Учитывает фактическую длину страниц, включая первую страницу из поиска.</summary>
+    private async Task<List<JiraDiscussionItem>> CommentsAsync(string id, JsonElement fields, CancellationToken ct)
+    {
+        List<JiraDiscussionItem> items = [];
+        int? total = null;
+        while (true)
+        {
+            int start = items.Count;
+            JsonElement page;
+            if (start == 0 && fields.TryGetProperty("comment", out JsonElement embedded)
+                && embedded.ValueKind == JsonValueKind.Object)
+            {
+                page = embedded;
+            }
+            else
+            {
+                string path = FormattableString.Invariant(
+                    $"issue/{Uri.EscapeDataString(id)}/comment?startAt={start}&maxResults=100&orderBy=created");
+                page = await client.GetAsync<JsonElement>(path, null, ct);
+            }
+
+            int count = page.GetProperty("total").GetInt32();
+            total ??= count;
+            if (page.GetProperty("startAt").GetInt32() != start || total != count)
+            {
+                throw new InvalidDataException("Обсуждение изменилось во время загрузки.");
+            }
+
+            foreach (JsonElement row in page.GetProperty("comments").EnumerateArray())
+            {
+                string commentId = CheckId(row, id, _comments);
+                JiraNote note = Note(row, "body");
+                if (note.Created is null)
+                {
+                    throw new InvalidDataException("Отсутствует дата комментария Jira.");
+                }
+
+                items.Add(new JiraDiscussionItem(commentId, Author(row, "author"), note));
+            }
+
+            if (items.Count == total)
+            {
+                return items;
+            }
+
+            if (items.Count == start || items.Count > total)
+            {
+                throw new InvalidDataException("Неполная страница обсуждения Jira.");
+            }
+        }
+    }
+
+    /// <summary>Не допускает повтор одной записи внутри страницы, между страницами или задачами.</summary>
+    private static string CheckId(JsonElement row, string issueId, HashSet<string> seen)
+    {
+        string id = Required(row, "id");
+        if (!seen.Add(id) || row.TryGetProperty("issueId", out JsonElement owner) && owner.GetString() != issueId)
+        {
+            throw new InvalidDataException("Повтор записи Jira или неверная привязка к задаче.");
+        }
+
+        return id;
+    }
+
+    /// <summary>Читает метаданные даже при пустом или удалённом тексте списания.</summary>
+    internal static JiraNote Note(JsonElement row, string field)
+    {
+        JsonElement? visibility = null;
+        if (row.TryGetProperty("visibility", out JsonElement limit) && limit.ValueKind != JsonValueKind.Null)
+        {
+            visibility = limit.Clone();
+        }
+
+        bool? external = null;
+        if (row.TryGetProperty("jsdPublic", out JsonElement flag) && flag.ValueKind != JsonValueKind.Null)
+        {
+            external = flag.GetBoolean();
+        }
+
+        return new JiraNote(Body(row, field), Date(row, "created"), Date(row, "updated"),
+            Author(row, "updateAuthor"), visibility, external);
+    }
+
+    /// <summary>Отличает отсутствие содержимого от пустой строки или пустого документа.</summary>
+    private static JiraBody? Body(JsonElement row, string field)
+    {
+        if (!row.TryGetProperty(field, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (value.ValueKind is not (JsonValueKind.Object or JsonValueKind.String))
+        {
+            throw new InvalidDataException("Неизвестный формат текста Jira.");
+        }
+
+        return new JiraBody(value.Clone(), WorklogText.Read(row, field) ?? "");
+    }
+
+    /// <summary>Учитывает скрытый профиль автора.</summary>
+    private static JiraAuthor? Author(JsonElement row, string field)
+    {
+        if (!row.TryGetProperty(field, out JsonElement author) || author.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        return new JiraAuthor(Optional(author, "accountId"), Optional(author, "displayName"));
+    }
+
+    /// <summary>Приводит доступные даты создания и изменения к UTC.</summary>
+    private static DateTimeOffset? Date(JsonElement row, string field)
+    {
+        if (Optional(row, field) is string value)
+        {
+            return ParseDate(value);
+        }
+
+        return null;
+    }
+}

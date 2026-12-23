@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using JiraTimeline.Application.Models;
 
 namespace JiraTimeline.Infrastructure.Storage.Rows;
 
@@ -10,6 +11,7 @@ public class EntryRow
     public required int Seconds { get; init; }
     public required string AuthorId { get; init; }
     public required string Author { get; init; }
+    public JiraNote? Note { get; init; }
     // Старое поле остаётся в БД для совместимости. В архив и кэш его содержимое не переносим.
     [JsonIgnore]
     public string? Comment { get; init; }

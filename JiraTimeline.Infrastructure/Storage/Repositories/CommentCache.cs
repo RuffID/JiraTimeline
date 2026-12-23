@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
-/// <summary>Хранит только открытые страницы и списания. Идентификатор задачи переживает смену ключа Jira.</summary>
+/// <summary>Изолирует просмотренные страницы и списания разных редакций задачи.</summary>
 public class CommentCache(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextQueryRepository<CommentRow, TimelineContext> comments,
@@ -19,11 +19,18 @@ public class CommentCache(
     /// <inheritdoc />
     public Task<string?> ResolveAsync(string site, string key, string? worklogId, CancellationToken ct)
     {
-        return imports.Query(asNoTracking: true)
+        IQueryable<IssueRow> selected = imports.Query(asNoTracking: true)
             .Where(report => report.Site == site).SelectMany(report => report.Issues)
-            .Where(issue => issue.Key == key && (worklogId == null || issue.Entries.Any(log => log.Id == worklogId)))
-            .Select(issue => issue.JiraId == null ? "key:" + issue.Key : "id:" + issue.JiraId)
-            .SingleOrDefaultAsync(ct);
+            .Where(issue => issue.Key == key && (worklogId == null || issue.Entries.Any(log => log.Id == worklogId)));
+        return Addresses(selected).SingleOrDefaultAsync(ct);
+    }
+
+    /// <summary>Для старых снимков сохраняет исходную адресацию до первой полной загрузки.</summary>
+    internal static IQueryable<string> Addresses(IQueryable<IssueRow> issues)
+    {
+        return issues.Select(issue => issue.ContentRevision != null
+            ? "revision:" + issue.ContentRevision.Value.ToString()
+            : issue.JiraId == null ? "key:" + issue.Key : "id:" + issue.JiraId);
     }
 
     /// <inheritdoc />

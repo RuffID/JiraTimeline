@@ -110,6 +110,9 @@ public class PublicationTests
         Assert.Contains(">=", sql);
         Assert.Contains("<", sql);
         Assert.DoesNotContain("Comment", sql);
+        Assert.Contains("\"ContentRevision\"", sql);
+        Assert.DoesNotContain("\"Content\"", sql);
+        Assert.DoesNotContain("Note", sql);
         Assert.DoesNotContain("Previous", sql);
         Assert.Equal(!done, sql.Contains("EXISTS", StringComparison.Ordinal));
     }

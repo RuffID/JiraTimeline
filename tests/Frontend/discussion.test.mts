@@ -141,7 +141,7 @@ test("задержавшееся обновление списания не за
     assert.equal(fetch.mock.callCount(), 4);
 });
 
-test("смена отчёта меняет только заголовок списания, ручная загрузка обновляет пустой текст и дату", async t => {
+test("при прежней редакции обновляется только заголовок списания, ручная загрузка обновляет текст и дату", async t => {
     const { field } = installDom(t);
     const newer = "2026-04-04T11:15:00Z";
     const replies = [cached(""), cached("Новый", newer)];
@@ -159,6 +159,51 @@ test("смена отчёта меняет только заголовок сп�
     await field("note-refresh").onclick();
     assert.equal(field("note-text").textContent, "Новый");
     assert.equal(field("note-loaded").textContent, "Получено из Jira · " + taskDate(newer, "short"));
+});
+
+test("новая редакция перечитывает открытое списание, при удалении закрывает его и отбрасывает старый ответ", async t => {
+    const { field } = installDom(t);
+    const late = Promise.withResolvers<Response>();
+    const replies = [late.promise, cached("Обновлено")];
+    const fetch = t.mock.method(globalThis, "fetch", async () => replies.shift());
+    bindDiscussion(() => "token", assert.fail);
+    const target = field("details").child("button");
+    target.dataset = { issue: "P-1", log: "11", amount: "1 ч" };
+    field("details").onclick({ target });
+    target.dataset.issue = "P-2";
+    refreshDiscussion(true, true);
+    await flush();
+    late.resolve(cached("Устарело"));
+    await flush();
+    assert.equal(field("note-text").textContent, "Обновлено");
+    assert.match(fetch.mock.calls[1].arguments[0], /key=P-2&id=11/);
+    field("details").replaceChildren();
+    assert.equal(refreshDiscussion(true, true), true);
+    assert.equal(field("note").open, false);
+    assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("обновление обсуждения сохраняет порядок и страницу, при исчезновении страницы возвращает к началу", async t => {
+    const { field } = installDom(t);
+    const replies = [cached(page("A")), cached(page("B")), cached(page("C")),
+        cached(page("D")), cached({ comments: [], total: 1 }), cached(page("E", 1))];
+    const fetch = t.mock.method(globalThis, "fetch", async () => replies.shift());
+    bindDiscussion(() => "token", assert.fail);
+    field("discuss").dataset.issue = "P-1";
+    field("discuss").onclick();
+    await flush();
+    field("comment-sort").onclick();
+    await flush();
+    await field("later").onclick();
+    refreshDiscussion(true, true);
+    await flush();
+    assert.match(fetch.mock.calls[3].arguments[0], /start=1&descending=false/);
+    assert.match(field("comments").textContent, /Запись D/);
+    refreshDiscussion(true, true);
+    await flush();
+    assert.match(fetch.mock.calls[5].arguments[0], /start=0&descending=false/);
+    assert.match(field("comments").textContent, /Запись E/);
+    assert.equal(field("earlier").disabled, true);
 });
 
 test("закрытие до получения копии не запускает обновление, 401 запрашивает повторный вход", async t => {

@@ -13,7 +13,7 @@ using Xunit;
 
 namespace JiraTimeline.Tests;
 
-/// <summary>Проверяет публичную DLL клиента и импорт без сетевых обращений.</summary>
+/// <summary>Проверяет импорт через DLL клиента без сети.</summary>
 public class JiraImportTests
 {
     private const string PROFILE = """{"accountId":"owner"}""";
@@ -32,6 +32,7 @@ public class JiraImportTests
         """;
     private const string PAGE = """
         {"issues":[{"id":"101","key":"ABC-1","fields":{
+          "comment":{"startAt":0,"total":0,"comments":[]},
           "summary":"Обновить отчёт","project":{"key":"ABC"},"issuetype":{"name":"Task"},"priority":{"name":"Средний","statusColor":"#348BEF"},
           "status":{"id":"17","name":"В работе","statusCategory":{"key":"indeterminate","colorName":"green"}},"assignee":null,"resolutiondate":"2026-03-03T09:00:00.000+0300",
           "created":"2026-03-01T10:00:00.000+0300","worklog":{"startAt":0,"total":2,"worklogs":[
@@ -50,6 +51,7 @@ public class JiraImportTests
         """;
     private const string LAST = """
         {"issues":[{"id":"102","key":"ABC-2","fields":{
+          "comment":{"startAt":0,"total":0,"comments":[]},
           "summary":"Правка","project":{"key":"ABC"},"issuetype":{"name":"Bug","id":"10001"},
           "status":{"id":"18","name":"Готово","statusCategory":{"key":"done"}},"assignee":{"accountId":"bob","accountType":"app","displayName":"Борис","avatarUrls":{"48x48":"https://example.org/bob.png"}},
           "created":"2026-03-01T09:00:00Z","resolutiondate":null,
@@ -57,7 +59,7 @@ public class JiraImportTests
         }}],"isLast":true}
         """;
 
-    /// <summary>Курсор поиска и смещение worklog не перезаписывают друг друга.</summary>
+    /// <summary>Проверяет пагинацию и приватность импорта.</summary>
     [Fact]
     public async Task PublishesCompletePagesWithUtcDatesAndAuthorIds()
     {
@@ -114,7 +116,7 @@ public class JiraImportTests
         Assert.Equal("/rest/api/3/users/search?startAt=2&maxResults=100", handler.Paths[4]);
         Assert.Equal("/rest/api/3/users/search?startAt=3&maxResults=100", handler.Paths[5]);
         Assert.DoesNotContain("project in", Uri.UnescapeDataString(handler.Paths[6]), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("/rest/api/3/issue/ABC-1/worklog?startAt=1", handler.Paths[7]);
+        Assert.Contains("/rest/api/3/issue/101/worklog?startAt=1", handler.Paths[7]);
         Assert.Contains("nextPageToken=a%2Bb", handler.Paths[8]);
         Assert.NotNull(store.Saved.Projects);
         Assert.Equal(2, store.Saved.Projects.Count);
@@ -122,6 +124,7 @@ public class JiraImportTests
         string text = Assert.Single(events.Messages);
         Assert.Contains("Администратор", text);
         Assert.DoesNotContain("Анна", text);
+        Assert.DoesNotContain("WorklogBody", text);
         Assert.DoesNotContain("ABC-1", text);
     }
 

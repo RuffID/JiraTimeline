@@ -40,7 +40,8 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
 
     /// <summary>Изолирует файлы узла во временном каталоге, который можно сохранить между запусками.</summary>
     public PageServices(bool replaceStores = true, ImageClient? transport = null,
-        DirectoryInfo? root = null, string password = ADMIN_PASSWORD, string environment = "Production")
+        DirectoryInfo? root = null, string password = ADMIN_PASSWORD, string environment = "Production",
+        IWebhookInbox? inbox = null)
     {
         Transport = transport ?? new ImageClient();
         if (root is null)
@@ -73,6 +74,11 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
 
         if (replaceStores)
         {
+            if (inbox is not null)
+            {
+                services.AddSingleton(inbox);
+            }
+
             services.AddSingleton<IReportStore>(Reports);
             services.AddSingleton<IReportPublisher>(Reports);
             services.AddSingleton<IScheduleStore>(this);
@@ -154,7 +160,8 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
         private readonly string _json = $$"""
             {
               "Bootstrap": { "Login": "demo", "Password": {{JsonSerializer.Serialize(password)}} },
-              "Jira": { "Site": "https://Example.atlassian.net", "Email": "demo@example.invalid", "ApiToken": "fake" },
+              "Jira": { "Site": "https://Example.atlassian.net", "Email": "demo@example.invalid",
+                        "ApiToken": "fake", "WebhookSecret": "synthetic-secret" },
               "ConnectionStrings": { "PostgreSQL": "Host=localhost;Port=5432;Database=offline;Username=fixture;Password=fake" },
               "DatabaseMaintenance": { "BackupDirectory": "unused" }
             }

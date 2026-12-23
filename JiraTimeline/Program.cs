@@ -29,6 +29,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+JiraWebhook.Map(app);
+app.MapHub<ReportHub>("/hubs/report", options => options.CloseOnAuthenticationExpiration = true);
 app.MapGet("/", (HttpContext context) => Results.LocalRedirect(context.Request.PathBase + "/dashboard"));
 app.MapRazorPages();
 await app.RunAsync();

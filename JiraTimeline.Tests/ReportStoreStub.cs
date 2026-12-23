@@ -23,14 +23,15 @@ internal sealed class ReportStoreStub : IReportStore, IReportPublisher
     }
 
     /// <inheritdoc />
-    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct)
+    public Task<Issue?> IssueAsync(string site, string key, CancellationToken ct, string? jiraId = null)
     {
         if (Saved?.Site != site)
         {
             return Task.FromResult<Issue?>(null);
         }
 
-        return Task.FromResult(Saved.Issues.SingleOrDefault(issue => issue.Key == key));
+        return Task.FromResult(Saved.Issues.SingleOrDefault(issue =>
+            jiraId == null || issue.JiraId == null ? issue.Key == key : issue.JiraId == jiraId));
     }
 
     public IReadOnlyCollection<JiraUser> Users { get; private set; } = [];

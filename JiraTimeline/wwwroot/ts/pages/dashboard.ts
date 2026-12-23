@@ -53,6 +53,7 @@ export function setReport(data: Report) {
     const changed = report && report.version !== data.version;
     const drawer = el<HTMLDialogElement>("drawer");
     const openKey = changed && drawer.open ? el("discuss").dataset.issue : undefined;
+    const previous = openKey ? rows.find(item => item.issue.key === openKey)?.issue : undefined;
     const breakdown = el<HTMLDialogElement>("insights");
     if (changed) el("change").hidden = true;
     report = data;
@@ -71,10 +72,11 @@ export function setReport(data: Report) {
     render();
     if (changed && breakdown.open && breakdown.dataset.kind) showInsights(breakdown.dataset.kind);
     if (openKey) {
-        const row = refreshedTask(rows, openKey);
+        const row = refreshedTask(rows, openKey, previous?.jiraId);
         if (row) details(row, data.site);
         else drawer.close();
-        const removed = refreshDiscussion(!!row);
+        const removed = refreshDiscussion(!!row, row?.issue.key !== openKey ||
+            !previous?.contentRevision || previous.contentRevision !== row?.issue.contentRevision);
         if (!row || removed) {
             el("change").hidden = false;
             el("change").textContent = row ? "Списания больше нет в отчёте." : "Задача больше не входит в текущую выборку.";

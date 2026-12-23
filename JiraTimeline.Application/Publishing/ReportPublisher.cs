@@ -7,7 +7,9 @@ public class ReportPublisher(
     IReportWriter reports,
     IProfileWriter profiles,
     IUnitOfWorkScope unit,
-    TimeProvider clock) : IReportPublisher, IUserStore
+    TimeProvider clock,
+    ILogger<ReportPublisher> logger,
+    IReportNotifier? notifier = null) : IReportPublisher, IUserStore
 {
     // Импорт и обсуждения могут одновременно встретить новый accountId в разных областях DI.
     private static readonly SemaphoreSlim UserWrites = new(1, 1);
@@ -16,23 +18,26 @@ public class ReportPublisher(
     public async Task SaveProjectsAsync(string site, IReadOnlyList<JiraProject> projects, CancellationToken ct)
     {
         await using ITransaction transaction = await unit.BeginAsync(ct);
-        await reports.StageProjectsAsync(site, projects, ct);
+        Guid version = await reports.StageProjectsAsync(site, projects, ct);
 
         await unit.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await NotifyAsync(version);
     }
 
     /// <inheritdoc />
     public async Task<bool> RestoreAsync(string site, Guid expected, CancellationToken ct)
     {
         await using ITransaction transaction = await unit.BeginAsync(ct);
-        if (!await reports.StageRestoreAsync(site, expected, ct))
+        Guid? version = await reports.StageRestoreAsync(site, expected, ct);
+        if (version is null)
         {
             return false;
         }
 
         await unit.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        await NotifyAsync(version);
 
         return true;
     }
@@ -42,7 +47,7 @@ public class ReportPublisher(
     {
         Report report = batch.Report;
         await using ITransaction transaction = await unit.BeginAsync(ct);
-        await reports.StageReportAsync(batch, ct);
+        Guid? version = await reports.StageReportAsync(batch, ct);
         if (report.ScheduledFor is DateOnly day)
         {
             await reports.MarkSuccessAsync(day, clock.GetUtcNow(), ct);
@@ -53,10 +58,32 @@ public class ReportPublisher(
         if (batch.Users.Count == 0)
         {
             await transaction.CommitAsync(ct);
+        }
+        else
+        {
+            await CommitProfilesAsync(transaction, report.Site, batch.Users, report.Projects is not null, ct);
+        }
+
+        await NotifyAsync(version);
+    }
+
+    /// <summary>Сбой доставки после commit не превращает публикацию в ошибку импорта.</summary>
+    private async Task NotifyAsync(Guid? version)
+    {
+        if (version is null || notifier is null)
+        {
             return;
         }
 
-        await CommitProfilesAsync(transaction, report.Site, batch.Users, report.Projects is not null, ct);
+        try
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3), clock);
+            await notifier.PublishedAsync(version.Value, timeout.Token);
+        }
+        catch (Exception failure)
+        {
+            logger.LogWarning("Оповещение об опубликованной версии не доставлено. Тип ошибки {Kind}", failure.GetType().Name);
+        }
     }
 
     /// <inheritdoc />

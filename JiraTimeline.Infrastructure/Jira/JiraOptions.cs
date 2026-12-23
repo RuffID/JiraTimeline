@@ -9,6 +9,7 @@ public class JiraOptions
     public string Site { get; set; } = "";
     public string Email { get; set; } = "";
     public string ApiToken { get; set; } = "";
+    public string WebhookSecret { get; set; } = "";
 
     /// <summary>Ограничивает адрес передачи обычного токена сайтом Jira Cloud.</summary>
     public bool IsValid()

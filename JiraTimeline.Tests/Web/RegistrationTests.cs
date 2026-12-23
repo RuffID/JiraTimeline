@@ -9,10 +9,13 @@ using JiraTimeline.Infrastructure.Storage.UnitOfWork;
 using JiraTimeline.Pages;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -24,6 +27,36 @@ namespace JiraTimeline.Tests.Web;
 /// <summary>Проверяет штатный граф зависимостей, защиту сеанса и лимит попыток входа.</summary>
 public class RegistrationTests
 {
+    /// <summary>Пропускает на хаб только аутентифицированного администратора с версией сеанса.</summary>
+    [Fact]
+    public async Task RestrictsReportNotificationsToAdminSessions()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        IAuthorizationService auth = setup.Services.GetRequiredService<IAuthorizationService>();
+        ClaimsPrincipal admin = setup.Page<IndexModel>().User;
+        ClaimsPrincipal other = setup.Page<IndexModel>("other").User;
+        string version = setup.Services.GetRequiredService<AdminCredentials>().Value.Version;
+        Claim claim = new(AdminCredentials.VERSION_CLAIM, version);
+
+        // Act
+        AuthorizationResult missing = await auth.AuthorizeAsync(admin, null, ReportHub.POLICY);
+        ((ClaimsIdentity)admin.Identity!).AddClaim(claim);
+        ((ClaimsIdentity)other.Identity!).AddClaim(claim);
+        AuthorizationResult allowed = await auth.AuthorizeAsync(admin, null, ReportHub.POLICY);
+        AuthorizationResult forbidden = await auth.AuthorizeAsync(other, null, ReportHub.POLICY);
+        AuthorizationResult guest = await auth.AuthorizeAsync(new ClaimsPrincipal(), null, ReportHub.POLICY);
+
+        // Assert
+        Assert.False(missing.Succeeded);
+        Assert.False(forbidden.Succeeded);
+        Assert.False(guest.Succeeded);
+        Assert.True(allowed.Succeeded);
+        Assert.IsType<ReportNotifier>(setup.Services.GetRequiredService<IReportNotifier>());
+        Assert.Equal(ReportHub.POLICY, Assert.Single(typeof(ReportHub)
+            .GetCustomAttributes(typeof(AuthorizeAttribute), false).Cast<AuthorizeAttribute>()).Policy);
+    }
+
     /// <summary>Проверяет порядок фоновых служб и создание клиентов без подключения к сети.</summary>
     [Fact]
     public async Task ResolvesProductionServicesOffline()
@@ -54,7 +87,9 @@ public class RegistrationTests
             item => Assert.IsType<DatabaseInitializationHostedService>(item),
             item => Assert.IsType<SiteBindingService>(item),
             item => Assert.IsType<SyncWorker>(item),
-            item => Assert.IsType<ScheduleWorker>(item));
+            item => Assert.IsType<ScheduleWorker>(item),
+            item => Assert.IsType<WebhookWorker>(item));
+        Assert.IsType<WebhookInbox>(services.GetRequiredService<IWebhookInbox>());
         Assert.Equal("https://example.atlassian.net/rest/api/3/", client.BaseAddress?.AbsoluteUri);
         Assert.Equal("Basic", client.DefaultRequestHeaders.Authorization?.Scheme);
         Assert.Equal("application/json", Assert.Single(client.DefaultRequestHeaders.Accept).MediaType);
@@ -152,6 +187,14 @@ public class RegistrationTests
         guest.Request.Method = HttpMethods.Post;
         guest.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.2");
         using RateLimitLease other = limiter.AttemptAcquire(guest);
+        guest.Connection.RemoteIpAddress = IPAddress.Parse("192.0.2.1");
+        Routes routes = new(setup.Services);
+        JiraWebhook.Map(routes);
+        RouteEndpoint endpoint = Assert.IsType<RouteEndpoint>(Assert.Single(routes.DataSources.SelectMany(source => source.Endpoints)));
+        guest.SetEndpoint(endpoint);
+        using RateLimitLease webhook = limiter.AttemptAcquire(guest);
+        guest.SetEndpoint(null);
+        using RateLimitLease login = limiter.AttemptAcquire(guest);
 
         // Assert
         Assert.Equal(429, options.RejectionStatusCode);
@@ -159,5 +202,22 @@ public class RegistrationTests
         Assert.False(attempts[8]);
         Assert.True(read.IsAcquired);
         Assert.True(other.IsAcquired);
+        Assert.Equal("/api/webhooks/jira", endpoint.RoutePattern.RawText);
+        Assert.Equal("POST", Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods));
+        Assert.True(webhook.IsAcquired);
+        Assert.False(login.IsAcquired);
+    }
+
+    /// <summary>Строит метаданные Minimal API без хоста и сетевого транспорта.</summary>
+    private class Routes(IServiceProvider services) : IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider { get; } = services;
+        public ICollection<EndpointDataSource> DataSources { get; } = [];
+
+        /// <inheritdoc />
+        public IApplicationBuilder CreateApplicationBuilder()
+        {
+            return new ApplicationBuilder(ServiceProvider);
+        }
     }
 }

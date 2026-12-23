@@ -2,8 +2,8 @@ import type { Report, ReportIndex } from "../api/models.js";
 import type { Row } from "./report.js";
 
 /** Ищем строку заново, чтобы карточка не удерживала исчезнувшие списания. */
-export function refreshedTask(rows: Row[], key: string) {
-    return rows.find(item => item.issue.key === key);
+export function refreshedTask(rows: Row[], key: string, jiraId?: string | null) {
+    return rows.find(item => jiraId ? item.issue.jiraId === jiraId : item.issue.key === key);
 }
 
 /** Сервер фиксирует версию после транзакции. Ошибка следующей попытки на сравнение не влияет. */

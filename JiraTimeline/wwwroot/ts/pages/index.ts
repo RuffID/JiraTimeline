@@ -3,7 +3,8 @@ import { dateLabel, el } from "../shared/dom.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
 import { needsReport, readPeriod } from "../state/publication.js";
-import { bindDiscussion } from "./discussion.js";
+import { bindDiscussion, refreshDiscussion } from "./discussion.js";
+import { watchReport } from "./updates.js";
 import { bindExport, setExportLoading, cancelExport } from "./export.js";
 
 let session: Session;
@@ -14,6 +15,9 @@ let stamp = "";
 let loaded: Report | undefined;
 let loading: AbortController | undefined;
 let refreshingKey: string | undefined;
+let stopUpdates: (() => void) | undefined;
+let pendingVersion: string | undefined;
+let signedOut = false;
 
 function notice(message = "") {
     if (message) el("error").textContent = message;
@@ -39,10 +43,15 @@ function finishIssueRefresh(message: string) {
 }
 
 async function action(work: () => Promise<void>) {
+    if (signedOut) return;
     notice();
+    let id = epoch;
     try {
-        await work();
+        const task = work();
+        id = epoch;
+        await task;
     } catch (error) {
+        if (id !== epoch) return;
         if (error instanceof RequestError && error.status === 401 && session?.authenticated) {
             clearSession();
             return;
@@ -59,6 +68,11 @@ async function action(work: () => Promise<void>) {
 }
 
 function clearSession() {
+    if (signedOut) return;
+    signedOut = true;
+    stopUpdates?.();
+    refreshDiscussion(false);
+    scheduleRequest++;
     loading?.abort();
     cancelExport();
     epoch++;
@@ -67,6 +81,19 @@ function clearSession() {
     if (!target) throw new Error("Не задана страница входа.");
     el("app").hidden = true;
     location.replace(target);
+}
+
+/** Уведомление только ускоряет проверку. Актуальная версия всегда определяется сервером. */
+function publication(version?: string) {
+    if (signedOut || (!loaded && !version)) return;
+    if (version && (loaded?.version === version || pendingVersion === version)) return;
+    pendingVersion = version;
+    window.clearTimeout(timer);
+    loading?.abort();
+    const id = ++epoch;
+    void action(() => status(id)).finally(() => {
+        if (pendingVersion === version) pendingVersion = undefined;
+    });
 }
 
 async function load(id: number) {
@@ -136,6 +163,8 @@ async function refreshSession() {
         return;
     }
     el("app").hidden = false;
+    const url = el("app").dataset.hubUrl;
+    if (url && !stopUpdates) stopUpdates = watchReport(url, publication);
     await reload(id);
 }
 
@@ -227,6 +256,11 @@ function init() {
         void schedule(true);
     };
     el("logout").onclick = () => action(async () => {
+        ++epoch;
+        loading?.abort();
+        window.clearTimeout(timer);
+        stopUpdates?.();
+        stopUpdates = undefined;
         await sendJsonRequest("Logout", session.token);
         clearSession();
     });

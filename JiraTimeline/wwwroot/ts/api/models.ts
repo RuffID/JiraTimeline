@@ -34,6 +34,8 @@ export interface Entry {
 
 export interface Issue {
     key: string;
+    jiraId: string | null;
+    contentRevision: string | null;
     summary: string;
     project: string;
     type: string;

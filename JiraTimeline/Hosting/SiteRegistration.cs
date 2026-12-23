@@ -25,14 +25,23 @@ public static class SiteRegistration
 
         IServiceCollection services = builder.Services;
         services.AddRazorPages();
+        services.AddSignalR();
+        services.AddAuthorization(options => options.AddPolicy(ReportHub.POLICY, policy => policy
+            .RequireAuthenticatedUser()
+            .RequireClaim(AdminCredentials.VERSION_CLAIM)
+            .RequireAssertion(context => Dashboard.IsAdmin(context.User))));
+        services.AddSingleton<IReportNotifier, ReportNotifier>();
         services.AddApplication();
         services.AddJira(builder.Configuration);
+        services.AddSingleton(provider => new JiraWebhook(
+            provider.GetRequiredService<IOptions<JiraOptions>>().Value.WebhookSecret));
 
         services.Configure<HostOptions>(options => options.ServicesStartConcurrently = false);
         services.AddStorage(builder.Configuration, builder.Environment.ContentRootPath);
         services.AddHostedService<SiteBindingService>();
         services.AddHostedService<SyncWorker>();
         services.AddHostedService<ScheduleWorker>();
+        services.AddHostedService<WebhookWorker>();
 
         services.AddAdmin(builder.Environment);
         ProxySettings proxy = builder.Configuration.GetSection("ForwardedHeaders").Get<ProxySettings>() ?? new();
@@ -143,6 +152,15 @@ public static class SiteRegistration
                 }
 
                 string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                if (context.GetEndpoint()?.Metadata.Contains(typeof(JiraWebhook)) == true)
+                {
+                    return RateLimitPartition.GetFixedWindowLimiter("jira:" + ip, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 600,
+                        Window = TimeSpan.FromMinutes(1)
+                    });
+                }
+
                 return RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 8,

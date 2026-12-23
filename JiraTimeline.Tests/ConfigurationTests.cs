@@ -125,6 +125,7 @@ public class ConfigurationTests
         Assert.Contains(migrations, id => id.EndsWith("_StoreJiraAccountType", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_CacheViewedComments", StringComparison.Ordinal));
         Assert.Contains(migrations, id => id.EndsWith("_TrackAllIssueStatuses", StringComparison.Ordinal));
+        Assert.Contains(migrations, id => id.EndsWith("_StoreIssueContent", StringComparison.Ordinal));
         Assert.True(context.Model.FindEntityType(typeof(IssueRow))?.FindProperty(nameof(IssueRow.Resolved))?.IsNullable);
         Assert.True(context.Model.FindEntityType(typeof(PublicationRow))?.FindProperty(nameof(PublicationRow.Version))?.IsConcurrencyToken);
         Assert.NotNull(context.Model.FindEntityType(typeof(ScheduleRow))?.FindProperty(nameof(ScheduleRow.LastSuccess)));
