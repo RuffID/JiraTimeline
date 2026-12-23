@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using JiraTimeline.Application.Models;
 using JiraTimeline.Pages;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -11,6 +12,65 @@ namespace JiraTimeline.Tests.Web;
 public class CommentCacheTests
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
+
+    /// <summary>Сдвиг на соседнюю страницу не является удалением. Старая редакция и запрос гостя отклоняются.</summary>
+    [Fact]
+    public async Task ComparesVisibleCommentsAgainstPublishedRevision()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        Guid revision = setup.Details.Revision;
+        DateTimeOffset now = setup.Clock.GetUtcNow();
+        JiraBody body = new(JsonSerializer.SerializeToElement("private-source"), "Ответ");
+        JiraNote note = new(body, now, now, null, null, true);
+        setup.Details.Snapshot = new(Enumerable.Range(1, 21).Select(i =>
+            new JiraDiscussionItem(i.ToString(), new JiraAuthor("u", "Alex"), note)).ToList(), now);
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonElement first = Data(await page.OnGetCommentsAsync("ABC-1", 0, _ct, true, revision, "1,20,99"));
+        JsonElement last = Data(await page.OnGetCommentsAsync("ABC-1", 40, _ct, false, revision, "21,22"));
+        JsonResult stale = await page.OnGetCommentsAsync("ABC-1", 0, _ct, true, Guid.NewGuid());
+        JsonResult denied = await setup.Page<IndexModel>(null).OnGetCommentsAsync("ABC-1", 0, _ct, true, revision);
+
+        // Assert
+        JsonElement value = first.GetProperty("value");
+        Assert.Equal(21, value.GetProperty("total").GetInt32());
+        Assert.Equal(20, value.GetProperty("comments").GetArrayLength());
+        Assert.Equal("21", value.GetProperty("comments")[0].GetProperty("id").GetString());
+        Assert.Equal("99", Assert.Single(value.GetProperty("removedIds").EnumerateArray()).GetString());
+        Assert.DoesNotContain("private-source", first.GetRawText());
+        Assert.Equal(20, last.GetProperty("value").GetProperty("start").GetInt32());
+        Assert.Equal("21", last.GetProperty("value").GetProperty("comments")[0].GetProperty("id").GetString());
+        Assert.Equal(409, stale.StatusCode);
+        Assert.Equal(401, denied.StatusCode);
+        Assert.Empty(setup.Transport.Paths);
+        Assert.Equal(0, setup.Details.Writes);
+    }
+
+    /// <summary>Открытое списание обновляется по редакции без доступа к Jira и к чужой задаче.</summary>
+    [Fact]
+    public async Task ReadsPublishedWorklogOnlyForAdminAndCurrentRevision()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        Guid revision = setup.Details.Revision;
+        setup.Details.Worklog = new CachedComment<string>("Принято", setup.Clock.GetUtcNow());
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonElement current = Data(await page.OnGetCommentAsync("ABC-1", "1", _ct, revision));
+        JsonResult stale = await page.OnGetCommentAsync("ABC-1", "1", _ct, Guid.NewGuid());
+        JsonResult other = await page.OnGetCommentAsync("ABC-2", "1", _ct, revision);
+        JsonResult guest = await setup.Page<IndexModel>(null).OnGetCommentAsync("ABC-1", "1", _ct, revision);
+
+        // Assert
+        Assert.Equal("Принято", current.GetProperty("value").GetString());
+        Assert.Equal(409, stale.StatusCode);
+        Assert.Equal(409, other.StatusCode);
+        Assert.Equal(401, guest.StatusCode);
+        Assert.Empty(setup.Transport.Paths);
+    }
 
     /// <summary>Пустой текст сохраняется до ручного обновления. Проверка доступа действует и для копии.</summary>
     [Fact]

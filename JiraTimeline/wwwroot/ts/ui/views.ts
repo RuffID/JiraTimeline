@@ -1,10 +1,10 @@
 import { personLabel, priorityTone, projectLabel, statusTone, typeLabel } from "./identity.js";
-import { lifetime, sortedEntries, tableDuration, taskDate, type LogOrder } from "../state/task.js";
+import { lifetime, tableDuration, taskDate } from "../state/task.js";
 import type { ProjectGroup, ProjectOrder } from "../state/groups.js";
 import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { countTo, play, tween } from "../shared/motion.js";
-import { press } from "./segments.js";
+import { worklogs } from "./worklogs.js";
 import { buckets, extent, facets, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
 import { choiceOption } from "./choices.js";
@@ -161,15 +161,55 @@ export function options(data: Directory, projects: JiraProject[] | null, filters
     }
 }
 
-export function details(row: Row, site: string) {
+const opened = new WeakMap<HTMLElement, {
+    id: string; info: HTMLElement; title: HTMLElement; description: HTMLElement; meta: HTMLElement;
+    logs: ReturnType<typeof worklogs>; issue: Issue;
+}>();
+
+export function details(row: Row, site: string, live = false) {
     const item = row.issue;
+    const dialog = el<HTMLDialogElement>("drawer");
+    const content = el("details");
+    const id = item.jiraId ?? item.key;
+    const current = opened.get(content);
     const link = el<HTMLAnchorElement>("link");
     link.href = site + "/browse/" + encodeURIComponent(item.key);
     el<HTMLAnchorElement>("external").href = link.href;
     link.textContent = item.key + " ↗";
     el("discuss").dataset.issue = item.key;
     el("issue-refresh-state").textContent = "";
+    if (live && dialog.open && current?.id === id) {
+        const old = current.issue;
+        if (old.summary !== item.summary) current.title.textContent = item.summary;
+        const fields = ["project", "assigneeId", "assignee", "typeId", "type", "status", "statusColor",
+            "priority", "priorityColor", "created", "resolved", "byStatus"] as const;
+        if (fields.some(field => old[field] !== item[field])) {
+            const meta = taskMeta(item);
+            current.info.replaceChild(meta, current.meta);
+            current.meta = meta;
+        }
+        current.issue = item;
+        current.logs.draw(row, true);
+        return current.description;
+    }
+
     const info = node("div", "task-info");
+    const title = node("h2", "", item.summary);
+    const meta = taskMeta(item);
+    const description = node("div", "issue-description");
+    description.setAttribute("aria-live", "polite");
+    info.append(title, meta, node("h3", "description-title", "Описание"), description);
+    const logs = worklogs(dialog);
+    logs.draw(row, false);
+    opened.set(content, { id, info, title, description, meta, logs, issue: item });
+    content.replaceChildren(info, logs.head, logs.sum, logs.list);
+    if (!dialog.open) dialog.showModal();
+    else play(content, [{ opacity: .35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 190);
+    dialog.scrollTop = 0;
+    return description;
+}
+
+function taskMeta(item: Issue) {
     const meta = node("dl", "meta");
     const fields: [string, string | HTMLElement][] = [
         ["Проект", projectLabel(item.project)],
@@ -185,67 +225,7 @@ export function details(row: Row, site: string) {
         field.append(value);
         meta.append(node("dt", "", label), field);
     }
-    const description = node("div", "issue-description");
-    description.setAttribute("aria-live", "polite");
-    info.append(node("h2", "", item.summary), meta, node("h3", "description-title", "Описание"), description);
-    const list = node("ul", "entries");
-    list.tabIndex = 0;
-    list.setAttribute("aria-label", "Списания задачи");
-    const head = node("div", "entry-head");
-    const controls = node("div", "segments");
-    const byDate = node("button");
-    const byTime = node("button");
-    controls.append(byDate, byTime);
-    head.append(node("h3", "", "Списания"), controls);
-    const selected = new Set(row.logs.map(log => log.id));
-    let order: LogOrder = "started";
-    let descending = true;
-    function sort(field: LogOrder) {
-        descending = field !== order || !descending;
-        order = field;
-        draw();
-    }
-    function draw() {
-        const arrow = descending ? " ↓" : " ↑";
-        for (const [button, label, active] of [[byDate, "Дата", order === "started"],
-            [byTime, "Длительность", order === "seconds"]] as const) {
-            button.textContent = label + (active ? arrow : "");
-            press(button, active);
-            const criterion = button === byDate ? "По дате" : "По длительности списания";
-            button.title = criterion + (active && descending ? " · по возрастанию" : " · по убыванию");
-        }
-        list.replaceChildren();
-        for (const log of sortedEntries(item.entries, order, descending)) {
-            const active = selected.has(log.id);
-            const li = node("li", active ? "" : "outside");
-            const button = node("button", "entry");
-            button.dataset.log = log.id;
-            button.dataset.issue = item.key;
-            button.dataset.source = log.author + " · " + taskDate(log.started);
-            button.dataset.amount = hours(log.seconds);
-            button.title = "Открыть комментарий";
-            const identity = node("span");
-            identity.append(node("strong", "", log.author),
-                node("small", "", taskDate(log.started) + (active ? "" : " · вне выборки")));
-            button.append(identity, node("strong", "entry-amount", button.dataset.amount), node("span", "entry-note", "Комментарий"));
-            li.append(button);
-            list.append(li);
-        }
-        if (!item.entries.length) list.append(node("li", "muted py-3", "У задачи нет доступных списаний."));
-        list.scrollTop = 0;
-    }
-    byDate.onclick = () => sort("started");
-    byTime.onclick = () => sort("seconds");
-    draw();
-    const sum = node("div", "detail-sum");
-    sum.append(node("span", "", "В выборке · " + hours(row.spent)), node("span", "", "Всего · " + hours(total(item.entries))));
-    const content = el("details");
-    content.replaceChildren(info, head, sum, list);
-    const dialog = el<HTMLDialogElement>("drawer");
-    if (!dialog.open) dialog.showModal();
-    else play(content, [{ opacity: .35, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 190);
-    dialog.scrollTop = 0;
-    return description;
+    return meta;
 }
 
 export function empty(message: string, text: string) {

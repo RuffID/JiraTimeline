@@ -16,6 +16,23 @@ internal sealed class DiscussionStoreStub : IDetailStore, IUserStore, ICommentCa
     public Guid Revision { get; } = Guid.NewGuid();
     public IssueDescription? Description { get; set; }
     public int DescriptionReads { get; private set; }
+    public CachedComment<IReadOnlyList<JiraDiscussionItem>>? Snapshot { get; set; }
+
+    /// <inheritdoc />
+    public Task<CachedComment<string>?> PublishedWorklogAsync(
+        string site, string key, string id, Guid revision, CancellationToken ct)
+    {
+        bool matches = site == "https://example.atlassian.net" && key == "ABC-1" && revision == Revision && id == "1";
+        return Task.FromResult(matches ? Worklog : null);
+    }
+
+    /// <inheritdoc />
+    public Task<CachedComment<IReadOnlyList<JiraDiscussionItem>>?> SnapshotAsync(
+        string site, string key, Guid revision, CancellationToken ct)
+    {
+        bool matches = site == "https://example.atlassian.net" && key == "ABC-1" && revision == Revision;
+        return Task.FromResult(matches ? Snapshot : null);
+    }
 
     /// <inheritdoc />
     public Task<IssueDescription?> DescriptionAsync(string site, string key, Guid revision, CancellationToken ct)

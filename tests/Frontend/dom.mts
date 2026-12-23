@@ -59,6 +59,20 @@ export class ElementStub extends EventTarget {
         this.children.unshift(...items);
     }
     replaceChildren(...items) { this.children = []; this.append(...items); }
+    replaceChild(item: ElementStub, previous: ElementStub) {
+        this.insertBefore(item, previous);
+        previous.remove();
+        return previous;
+    }
+    insertBefore(item: ElementStub, reference: ElementStub | null) {
+        if (item === reference) return item;
+        item.remove();
+        const index = reference === null ? this.children.length : this.children.indexOf(reference);
+        if (index < 0) throw new Error("Неизвестный опорный элемент");
+        this.children.splice(index, 0, item);
+        item.parentElement = this;
+        return item;
+    }
     add(item) { this.append(item); }
     cloneNode(deep) {
         const copy = new ElementStub(this.tag);

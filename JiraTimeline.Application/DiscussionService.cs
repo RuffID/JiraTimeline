@@ -12,6 +12,84 @@ public class DiscussionService(
     TimeProvider clock,
     ILogger<DiscussionService> logger)
 {
+    /// <summary>При смене редакции сверяет прежние строки со всем обсуждением, возвращает только открытую страницу.</summary>
+    public async Task<ServiceResult<CachedComment<CommentPage>>> PublishedAsync(ClaimsPrincipal user, string key,
+        Guid revision, int start, bool descending, string? visible, CancellationToken ct)
+    {
+        if (!Dashboard.IsAdmin(user))
+        {
+            return ServiceResult<CachedComment<CommentPage>>.Fail(ServiceError.Unauthorized);
+        }
+
+        const int PAGE_SIZE = 20;
+        string[] ids = visible?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        if (string.IsNullOrWhiteSpace(key) || start < 0 || ids.Length > PAGE_SIZE || revision == Guid.Empty)
+        {
+            return ServiceResult<CachedComment<CommentPage>>.Fail(ServiceError.MissingIssue);
+        }
+
+        var saved = await cache.SnapshotAsync(jira.Site, key, revision, ct);
+        if (saved is null)
+        {
+            return ServiceResult<CachedComment<CommentPage>>.Fail(ServiceError.StaleReport);
+        }
+
+        IReadOnlyList<JiraDiscussionItem> comments = saved.Value;
+        HashSet<string> missing = new(ids, StringComparer.Ordinal);
+        foreach (JiraDiscussionItem item in comments)
+        {
+            missing.Remove(item.Id);
+        }
+
+        // Снимок упорядочен по дате создания и ID. Последняя страница может исчезнуть после удаления.
+        int offset = start;
+        if (offset >= comments.Count)
+        {
+            offset = Math.Max(0, (comments.Count - 1) / PAGE_SIZE * PAGE_SIZE);
+        }
+
+        List<IssueComment> rows = [];
+        for (int position = offset; position < comments.Count && rows.Count < PAGE_SIZE; position++)
+        {
+            int index = position;
+            if (descending)
+            {
+                index = comments.Count - position - 1;
+            }
+
+            JiraDiscussionItem item = comments[index];
+            DateTimeOffset created = item.Note.Created ?? throw new InvalidDataException("Нет даты комментария.");
+            rows.Add(new IssueComment(item.Id, item.Author?.DisplayName ?? "Неизвестный автор", created,
+                item.Note.Updated, item.Note.Body?.Text ?? "", item.Author?.AccountId, null));
+        }
+
+        CommentPage page = new(offset, comments.Count, rows) { RemovedIds = missing.ToArray() };
+        return ServiceResult<CachedComment<CommentPage>>.Success(new CachedComment<CommentPage>(page, saved.LoadedAt));
+    }
+
+    /// <summary>При смене редакции показывает уже полученный текст открытого списания.</summary>
+    public async Task<ServiceResult<CachedComment<string>>> PublishedWorklogAsync(
+        ClaimsPrincipal user, string key, string id, Guid revision, CancellationToken ct)
+    {
+        if (!Dashboard.IsAdmin(user))
+        {
+            return ServiceResult<CachedComment<string>>.Fail(ServiceError.Unauthorized);
+        }
+
+        if (revision == Guid.Empty || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(id))
+        {
+            return ServiceResult<CachedComment<string>>.Fail(ServiceError.MissingEntry);
+        }
+
+        CachedComment<string>? saved = await cache.PublishedWorklogAsync(jira.Site, key, id, revision, ct);
+        if (saved is null)
+        {
+            return ServiceResult<CachedComment<string>>.Fail(ServiceError.StaleReport);
+        }
+
+        return ServiceResult<CachedComment<string>>.Success(saved);
+    }
+
     /// <summary>Каждый порядок и смещение обсуждения кэшируются при первом просмотре.</summary>
     public Task<ServiceResult<CachedComment<CommentPage>>> ListAsync(
         ClaimsPrincipal user, string key, int start, bool descending, CancellationToken ct, bool refresh = false)

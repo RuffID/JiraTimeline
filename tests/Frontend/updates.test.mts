@@ -103,6 +103,8 @@ test("SignalR обновляет выбранный период и обсужд
     field("discuss").onclick();
     await flush();
     assert.match(field("comments").textContent, /Первый/);
+    const first = field("comments").firstElementChild;
+    const entry = field("details").querySelectorAll("[data-log]")[0];
     hub.published("v1");
     hub.published("v2");
     hub.published("v2");
@@ -124,11 +126,17 @@ test("SignalR обновляет выбранный период и обсужд
     assert.match(field("comments").textContent, /Новый/);
     assert.match(field("details").textContent, /Review v3/);
     assert.equal(calls[8].query.get("key"), "P-3");
+    assert.equal(calls[8].query.get("revision"), "b");
+    assert.equal(calls[8].query.get("visible"), "1");
+    assert.ok(field("comments").firstElementChild === first);
+    assert.ok(field("details").querySelectorAll("[data-log]")[0] === entry);
+    assert.equal(entry.dataset.issue, "P-3");
     for (const key of ["start", "end", "created", "done"])
         assert.equal(calls[7].query.get(key), calls[1].query.get(key));
     hub.restored();
     await flush();
     assert.match(field("details").textContent, /Review v4/);
+    assert.equal(descriptions.length, 2);
     assert.equal(calls.length, 11);
     assert.equal(timers.size, 1);
     assert.equal([...timers.values()][0].delay, 30000);

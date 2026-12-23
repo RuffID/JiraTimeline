@@ -60,8 +60,13 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Возвращает текст списания и дату получения, при первом просмотре обращается к Jira.</summary>
-    public async Task<JsonResult> OnGetCommentAsync(string key, string id, CancellationToken ct)
+    public async Task<JsonResult> OnGetCommentAsync(string key, string id, CancellationToken ct, Guid? revision = null)
     {
+        if (revision.HasValue)
+        {
+            return (await discussion.PublishedWorklogAsync(User, key, id, revision.Value, ct)).ToJson();
+        }
+
         return (await discussion.WorklogAsync(User, key, id, false, ct)).ToJson();
     }
 
@@ -72,8 +77,14 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     }
 
     /// <summary>Отдаёт одну страницу комментариев задачи без предварительной загрузки.</summary>
-    public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct, bool descending = true)
+    public async Task<JsonResult> OnGetCommentsAsync(string key, int start, CancellationToken ct, bool descending = true,
+        Guid? revision = null, string? visible = null)
     {
+        if (revision.HasValue)
+        {
+            return (await discussion.PublishedAsync(User, key, revision.Value, start, descending, visible, ct)).ToJson();
+        }
+
         return (await discussion.ListAsync(User, key, start, descending, ct)).ToJson();
     }
 

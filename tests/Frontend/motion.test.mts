@@ -8,6 +8,8 @@ import { captureReport } from "../../artifacts/frontend/ui/reportMotion.js";
 import { reportChart } from "../../artifacts/frontend/ui/charts.js";
 import { summary } from "../../artifacts/frontend/ui/views.js";
 import { applyTheme } from "../../artifacts/frontend/ui/themes.js";
+import { liveList } from "../../artifacts/frontend/ui/listMotion.js";
+import { worklogs } from "../../artifacts/frontend/ui/worklogs.js";
 
 function fixture(t) {
     const media = { matches: false };
@@ -56,6 +58,91 @@ function fixture(t) {
     setMotion("full");
     return { ...dom, media, frames, effects, advance, finish };
 }
+
+test("распыляются только удалённые строки, сдвиг страницы не запускает частицы", t => {
+    const { field, document, effects, frames, advance, media, finish } = fixture(t);
+    const dialog = field("dialog");
+    const list = field("list");
+    dialog.showModal();
+    const painted: string[] = [];
+    let particles = 0;
+    replaceGlobal(t, "NodeFilter", { SHOW_TEXT: 4 });
+    document.createTreeWalker = row => {
+        const nodes = [{ textContent: row.textContent, parentElement: row }];
+        return { nextNode: () => nodes.shift() ?? null };
+    };
+    document.createRange = () => ({ selectNodeContents() {}, getClientRects: () => list.getClientRects() });
+    const create = document.createElement;
+    document.createElement = tag => {
+        const canvas = create(tag);
+        if (tag === "canvas") canvas.getContext = () => ({
+            canvas, fillText(text) { painted.push(text); }, clearRect() {}, fillRect() { particles++; },
+            getImageData: () => ({ data: new Uint8ClampedArray(canvas.width * canvas.height * 4).fill(255) })
+        });
+        return canvas;
+    };
+    const render = liveList(list, list, dialog, item => {
+        const row = new ElementStub("li");
+        row.textContent = item.id;
+        row.getBoundingClientRect = () => ({ ...list.getBoundingClientRect(), top: 10 + list.children.indexOf(row) * 10 });
+        return row;
+    }, () => false);
+    const [a, b, c] = ["A", "B", "C"].map(id => ({ id }));
+    render([a, b, c], false);
+    render([a, b], true, new Set());
+    assert.deepEqual(painted, []);
+    assert.equal(dialog.childElementCount, 0);
+    render([b, c], true, new Set(["A"]));
+    assert.deepEqual(painted, ["A"]);
+    assert.equal(dialog.firstElementChild.getAttribute("aria-hidden"), "true");
+    assert.equal(dialog.firstElementChild.style.pointerEvents, "none");
+    assert.equal(dialog.firstElementChild.style.position, "fixed");
+    assert.equal(dialog.firstElementChild.style.top, "10px");
+    assert.equal(effects.get(list.children[0]).keys[0].transform, "translateY(10px)");
+    assert.equal(effects.get(list.children[1]).keys[0].opacity, 0);
+    particles = 0;
+    advance(180);
+    assert.ok(particles > 0 && particles <= 3600);
+    advance(230);
+    assert.equal(dialog.childElementCount + frames.size, 0);
+    setMotion("moderate");
+    render([c], true);
+    assert.equal(frames.size, 0);
+    assert.equal(effects.get(dialog.firstElementChild).options.duration, 160);
+    finish(dialog.firstElementChild);
+    assert.equal(dialog.childElementCount, 0);
+    setMotion("full");
+    render([a], true);
+    assert.equal(frames.size, 1);
+    media.matches = true;
+    media.onchange();
+    render([], true);
+    assert.deepEqual(painted, ["A", "B", "C"]);
+    assert.equal(dialog.childElementCount + effects.size + frames.size, 0);
+});
+
+test("длительность и итоги списаний плавно меняются до последнего значения", t => {
+    const { field, advance, frames, effects } = fixture(t);
+    const { list, sum, draw } = worklogs(field("drawer"));
+    function row(seconds: number) {
+        const entries = [{ id: "1", seconds, started: "2026-03-01T10:00:00Z", author: "A" }];
+        return { issue: { key: "P-1", entries }, logs: entries, spent: seconds };
+    }
+    draw(row(60), false);
+    const amount = list.firstElementChild.firstElementChild.children[1];
+    draw(row(180), true);
+    assert.equal(effects.get(list.firstElementChild).keys[0].backgroundColor, "var(--jt-tint)");
+    assert.equal(amount.textContent, "1 мин");
+    advance(165);
+    assert.equal(amount.textContent, "2 мин 45 с");
+    draw(row(120), true);
+    assert.equal(amount.textContent, "2 мин 45 с");
+    advance(330);
+    assert.equal(amount.textContent, "2 мин");
+    assert.equal(sum.children[0].textContent, "В выборке · 2 мин");
+    assert.equal(sum.children[1].textContent, "Всего · 2 мин");
+    assert.equal(frames.size, 0);
+});
 
 test("счётчик меняет направление с текущего значения и сразу завершается при уменьшении движения", t => {
     const { media, frames, field, advance, effects } = fixture(t);

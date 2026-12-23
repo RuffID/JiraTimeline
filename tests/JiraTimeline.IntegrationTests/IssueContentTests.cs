@@ -15,6 +15,39 @@ public class IssueContentTests(PostgresFixture fixture) : IClassFixture<Postgres
     private const string SITE = "example.atlassian.net";
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
+    /// <summary>Обсуждение доступно только по редакции опубликованной задачи своего сайта.</summary>
+    [Fact]
+    public async Task ReadsOnlyCurrentDiscussionRevision()
+    {
+        // Arrange
+        await using TimelineDatabase db = new(fixture);
+        await db.InitializeAsync(SITE);
+        await PublishAsync(db, Full(db.Now));
+        Report report = await db.ReadAsync<IReportStore, Report>(store => store.LoadAsync(SITE, _ct));
+        Guid revision = Assert.Single(report.Issues).ContentRevision!.Value;
+
+        // Act
+        var saved = await db.ReadAsync<ICommentCache, CachedComment<IReadOnlyList<JiraDiscussionItem>>?>(
+            cache => cache.SnapshotAsync(SITE, "P-1", revision, _ct));
+        var worklog = await db.ReadAsync<ICommentCache, CachedComment<string>?>(
+            cache => cache.PublishedWorklogAsync(SITE, "P-1", "11", revision, _ct));
+        var wrong = await db.ReadAsync<ICommentCache, CachedComment<string>?>(
+            cache => cache.PublishedWorklogAsync(SITE, "P-1", "12", revision, _ct));
+        await PublishAsync(db, Full(db.Now.AddMinutes(1)));
+        var stale = await db.ReadAsync<ICommentCache, CachedComment<IReadOnlyList<JiraDiscussionItem>>?>(
+            cache => cache.SnapshotAsync(SITE, "P-1", revision, _ct));
+
+        // Assert
+        Assert.NotNull(saved);
+        Assert.Equal(db.Now, saved.LoadedAt);
+        Assert.Equal("c1", Assert.Single(saved.Value).Id);
+        Assert.Equal("private", worklog?.Value);
+        Assert.Null(wrong);
+        Assert.Null(stale);
+        Assert.Null(await db.ReadAsync<ICommentCache, CachedComment<string>?>(
+            cache => cache.PublishedWorklogAsync(SITE, "P-1", "11", revision, _ct)));
+    }
+
     /// <summary>Переход со схемы вебхуков сохраняет документы и требует загрузить историю старых задач.</summary>
     [Fact]
     public async Task ResetsIncrementalBoundaryWithoutLosingDescriptions()

@@ -24,11 +24,16 @@ export function bindDescription(unauthorized: () => void) {
     });
 }
 
-export async function showDetails(row: Row, site: string) {
-    clearDescription();
-    const target = details(row, site);
-    displayed = target;
+export async function showDetails(row: Row, site: string, live = false) {
+    if (!live) clearDescription();
+    const target = details(row, site, live);
+    const keep = live && target === displayed;
     const { key, contentRevision: revision } = row.issue;
+    if (keep && revision && target.dataset.revision === revision) return;
+    active?.abort();
+    active = undefined;
+    displayed = target;
+    target.dataset.revision = revision ?? "";
     if (!revision) {
         target.textContent = "Описание ещё не загружено. Обновите задачу.";
         return;
@@ -37,13 +42,19 @@ export async function showDetails(row: Row, site: string) {
     active = request;
     const current = () => active === request && el<HTMLDialogElement>("drawer").open
         && el("discuss").dataset.issue === key && el("details").contains(target);
-    target.textContent = "Загрузка описания…";
+    if (!keep) target.textContent = "Загрузка описания…";
     try {
         const data = await sendJsonRequest<IssueDescription>("Description", undefined, undefined,
             { key, revision }, request.signal);
-        if (current()) renderDescription(target, data);
+        if (current()) {
+            const parent = target.parentElement!;
+            const scroll = parent.scrollTop;
+            renderDescription(target, data);
+            parent.scrollTop = scroll;
+        }
     } catch (error) {
         if (!current()) return;
+        delete target.dataset.revision;
         if (error instanceof RequestError && error.status === 401) return onUnauthorized();
         target.textContent = error instanceof RequestError && error.status === 409
             ? "Задача изменилась. Дождитесь обновления отчёта."

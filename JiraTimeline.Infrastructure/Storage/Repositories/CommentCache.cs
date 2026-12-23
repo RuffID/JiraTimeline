@@ -17,6 +17,44 @@ public class CommentCache(
     IUnitOfWorkContext<TimelineContext> context) : ICommentCache
 {
     /// <inheritdoc />
+    public async Task<CachedComment<IReadOnlyList<JiraDiscussionItem>>?> SnapshotAsync(
+        string site, string key, Guid revision, CancellationToken ct)
+    {
+        var saved = await imports.Query(asNoTracking: true)
+            .Where(report => report.Site == site)
+            .SelectMany(report => report.Issues, (report, issue) => new { report.Updated, Issue = issue })
+            .Where(row => row.Issue.Key == key && row.Issue.ContentRevision == revision)
+            .Select(row => new { row.Updated, row.Issue.Content, row.Issue.History })
+            .SingleOrDefaultAsync(ct);
+        if (saved?.Content is null)
+        {
+            return null;
+        }
+
+        return new CachedComment<IReadOnlyList<JiraDiscussionItem>>(saved.Content.Comments,
+            saved.History?.ObservedAt ?? saved.Updated);
+    }
+
+    /// <inheritdoc />
+    public async Task<CachedComment<string>?> PublishedWorklogAsync(
+        string site, string key, string id, Guid revision, CancellationToken ct)
+    {
+        var saved = await imports.Query(asNoTracking: true)
+            .Where(report => report.Site == site)
+            .SelectMany(report => report.Issues, (report, issue) => new { report.Updated, Issue = issue })
+            .Where(row => row.Issue.Key == key && row.Issue.ContentRevision == revision)
+            .SelectMany(row => row.Issue.Entries.Where(entry => entry.Id == id),
+                (row, entry) => new { row.Updated, row.Issue.History, entry.Note })
+            .SingleOrDefaultAsync(ct);
+        if (saved is null)
+        {
+            return null;
+        }
+
+        return new CachedComment<string>(saved.Note?.Body?.Text ?? "", saved.History?.ObservedAt ?? saved.Updated);
+    }
+
+    /// <inheritdoc />
     public Task<string?> ResolveAsync(string site, string key, string? worklogId, CancellationToken ct)
     {
         IQueryable<IssueRow> selected = imports.Query(asNoTracking: true)

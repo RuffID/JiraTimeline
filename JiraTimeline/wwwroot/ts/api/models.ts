@@ -21,7 +21,7 @@ export interface IssueComment {
     updated: string | null;
     text: string;
 }
-export interface CommentPage { start: number; total: number; comments: IssueComment[] }
+export interface CommentPage { start: number; total: number; comments: IssueComment[]; removedIds?: string[] }
 export interface CachedComment<T> { value: T; loadedAt: string }
 
 export interface Entry {

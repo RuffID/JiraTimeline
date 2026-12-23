@@ -1,10 +1,11 @@
 import type { CachedComment, CommentPage } from "../api/models.js";
 import { changedPage } from "../state/comment.js";
 import { el, node } from "../shared/dom.js";
+import { play } from "../shared/motion.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { taskDate } from "../state/task.js";
 import { commentText } from "../ui/comment.js";
-import { personLabel } from "../ui/identity.js";
+import { discussionRows } from "../ui/discussionRows.js";
 
 function readComment<T>(handler: "Comment" | "Comments", query: Record<string, string>, refresh: boolean, token: () => string) {
     if (!refresh) return sendJsonRequest<CachedComment<T>>(handler, undefined, undefined, query);
@@ -18,11 +19,11 @@ function noteHeader(button: HTMLButtonElement) {
     el("note-amount").textContent = button.dataset.amount ?? "";
 }
 
-let reloadDiscussion: () => void;
-let reloadWorklog: (button: HTMLButtonElement) => void;
+let reloadDiscussion: (revision?: string | null) => void;
+let reloadWorklog: (button: HTMLButtonElement, live?: boolean, revision?: string | null) => void;
 
 /** После смены редакции читаем только открытый диалог через кэш новой редакции. */
-export function refreshDiscussion(available: boolean, changed = false) {
+export function refreshDiscussion(available: boolean, changed = false, revision?: string | null) {
     const discussion = el<HTMLDialogElement>("discussion");
     const note = el<HTMLDialogElement>("note");
     const preview = el<HTMLDialogElement>("preview");
@@ -32,33 +33,15 @@ export function refreshDiscussion(available: boolean, changed = false) {
         if (note.open) note.close();
         return false;
     }
-    if (discussion.open && changed) reloadDiscussion();
+    if (discussion.open && changed) reloadDiscussion(revision);
     if (!note.open) return false;
     const button = Array.from(el("details").querySelectorAll<HTMLButtonElement>("[data-log]"))
         .find(item => item.dataset.log === note.dataset.currentLog);
     if (button) {
-        noteHeader(button);
-        if (changed) reloadWorklog(button);
+        if (changed) reloadWorklog(button, true, revision);
+        else noteHeader(button);
     } else note.close();
     return !button;
-}
-
-function renderPage(page: CommentPage, key: string) {
-    const body = el("comments");
-    body.replaceChildren(...page.comments.map(item => {
-        const row = node("tr");
-        const date = node("td", "", taskDate(item.created));
-        if (item.updated && Date.parse(item.updated) !== Date.parse(item.created)) {
-            date.append(node("small", "muted d-block", "Изменён " + taskDate(item.updated)));
-        }
-        const comment = node("td");
-        commentText(comment, key, item.text || "Без текста");
-        const author = node("td");
-        author.append(personLabel(item.authorId, item.author));
-        row.append(author, date, comment);
-        return row;
-    }));
-    el("discussion-scroll").scrollTop = 0;
 }
 
 /** Номер открытия защищает новый диалог от запоздалого ответа предыдущего. */
@@ -69,34 +52,48 @@ function bindWorklog(token: () => string, unauthorized: () => void) {
     const loaded = el("note-loaded");
     const update = el<HTMLButtonElement>("note-refresh");
     let request = 0;
+    let displayed: { key: string; text: string } | undefined;
     el("details").onclick = event => {
         if (!(event.target instanceof Element)) return;
         const button = event.target.closest<HTMLButtonElement>("[data-log]");
         if (button) reloadWorklog(button);
     };
-    reloadWorklog = button => {
+    reloadWorklog = (button, live = false, revision) => {
         const key = button.dataset.issue;
         const id = button.dataset.log;
         if (!key || !id) return;
         noteHeader(button);
         note.dataset.currentLog = id;
-        content.textContent = "Загрузка…";
-        loaded.textContent = "";
+        if (!live) {
+            displayed = undefined;
+            content.textContent = "Загрузка…";
+            loaded.textContent = "";
+            note.scrollTop = 0;
+        }
         if (!note.open) note.showModal();
-        note.scrollTop = 0;
         update.onclick = () => show(key, id, true);
-        void show(key, id, false);
+        void show(key, id, false, revision);
     };
 
-    async function show(key: string, id: string, refresh: boolean) {
+    async function show(key: string, id: string, refresh: boolean, revision?: string | null) {
         const sequence = ++request;
         const active = () => sequence === request && note.open;
         update.disabled = true;
         status.textContent = refresh ? "Обновление…" : "";
         try {
-            const result = await readComment<string>("Comment", { key, id }, refresh, token);
+            const query: Record<string, string> = { key, id };
+            if (revision) query.revision = revision;
+            const result = await readComment<string>("Comment", query, refresh, token);
             if (!active()) return;
-            commentText(content, key, result.value || "У этого списания нет комментария.");
+            if (displayed?.key !== key || displayed.text !== result.value) {
+                const scroll = content.scrollTop;
+                commentText(content, key, result.value || "У этого списания нет комментария.");
+                if (displayed) {
+                    content.scrollTop = scroll;
+                    play(content, [{ backgroundColor: "var(--jt-tint)" }, { backgroundColor: "transparent" }], 350);
+                }
+                displayed = { key, text: result.value };
+            }
             loaded.textContent = "Получено из Jira · " + taskDate(result.loadedAt, "short");
             status.textContent = "";
         } catch (reason) {
@@ -153,6 +150,7 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     bindWorklog(token, unauthorized);
     bindPreview();
     const dialog = el<HTMLDialogElement>("discussion");
+    const rows = discussionRows(dialog);
     const previous = el<HTMLButtonElement>("earlier");
     const next = el<HTMLButtonElement>("later");
     const retry = el("retry");
@@ -168,35 +166,46 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
     let key = "";
     let activePage = 0;
     let activeStart = 0;
+    let hasNext = false;
 
-    reloadDiscussion = () => {
+    reloadDiscussion = revision => {
         const selected = el("discuss").dataset.issue;
         if (!selected) return;
         key = selected;
         el("discussion-key").textContent = key;
-        pages.length = 0;
-        expected = undefined;
-        void show(activeStart, activePage);
+        void show(activeStart, activePage, false, true, revision);
     };
 
-    async function show(start: number, index: number, refresh = false) {
+    async function show(start: number, index: number, refresh = false, live = false, revision?: string | null) {
         activeStart = start;
         activePage = index;
         const sequence = ++request;
-        const keep = refresh && !!loaded.textContent;
-        const hadNext = !next.disabled;
+        const keep = (live || refresh) && !!loaded.textContent;
         previous.disabled = next.disabled = update.disabled = true;
         if (!keep) {
-            el("comments").replaceChildren();
+            rows.clear();
             loaded.textContent = "";
         }
         retry.hidden = true;
-        status.textContent = refresh ? "Обновление…" : "Загрузка…";
+        if (!live || !keep) status.textContent = refresh ? "Обновление…" : "Загрузка…";
         try {
-            const result = await readComment<CommentPage>("Comments",
-                { key, start: String(start), descending: String(descending) }, refresh, token);
+            const query: Record<string, string> = { key, start: String(start), descending: String(descending) };
+            if (live && revision) {
+                query.revision = revision;
+                query.visible = rows.visible();
+            }
+            const result = await readComment<CommentPage>("Comments", query, refresh, token);
             if (sequence !== request || !dialog.open) return;
             const page = result.value;
+            if (live) {
+                pages.length = 0;
+                expected = undefined;
+            }
+            if (live && page.start < start) {
+                start = activeStart = page.start;
+                index = activePage = Math.max(0, history.lastIndexOf(start));
+                history.length = index;
+            }
             if (index && !page.comments.length && start >= page.total) {
                 firstPage();
                 return;
@@ -207,7 +216,7 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
             }
             const ids = page.comments.map(item => item.id);
             if (changedPage(pages, index, ids, page.total, expected)) {
-                el("comments").replaceChildren();
+                rows.clear();
                 loaded.textContent = "";
                 status.textContent = "Обсуждение изменилось. Обновите эту страницу или нажмите «Повторить» для загрузки первой из Jira.";
                 retry.hidden = false;
@@ -217,13 +226,14 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
             expected = page.total;
             pages[index] = ids;
             history[index] = start;
-            renderPage(page, key);
+            rows.show(page.comments, key, keep, page.removedIds);
             loaded.textContent = "Получено из Jira · " + taskDate(result.loadedAt, "short");
             const end = start + page.comments.length;
             status.textContent = page.comments.length ? (start + 1) + "–" + end + " из " + page.total
                 : index ? "Список изменился. Вернитесь назад." : "Комментариев пока нет";
             previous.disabled = index === 0;
-            next.disabled = end >= page.total;
+            hasNext = end < page.total;
+            next.disabled = !hasNext;
             previous.onclick = () => show(history[index - 1], index - 1);
             next.onclick = () => show(end, index + 1);
         } catch (reason) {
@@ -232,7 +242,7 @@ export function bindDiscussion(token: () => string, unauthorized: () => void) {
             if (keep) {
                 status.textContent = "Не удалось обновить. Показаны сохранённые данные.";
                 previous.disabled = index === 0;
-                next.disabled = !hadNext;
+                next.disabled = !hasNext;
                 return;
             }
             status.textContent = reason instanceof Error ? reason.message : "Ошибка чтения.";

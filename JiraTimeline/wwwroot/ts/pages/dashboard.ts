@@ -74,13 +74,13 @@ export function setReport(data: Report) {
     if (changed && breakdown.open && breakdown.dataset.kind) showInsights(breakdown.dataset.kind);
     if (openKey) {
         const row = refreshedTask(rows, openKey, previous?.jiraId);
-        if (row) void showDetails(row, data.site);
+        if (row) void showDetails(row, data.site, true);
         else {
             clearDescription();
             drawer.close();
         }
         const removed = refreshDiscussion(!!row, row?.issue.key !== openKey ||
-            !previous?.contentRevision || previous.contentRevision !== row?.issue.contentRevision);
+            !previous?.contentRevision || previous.contentRevision !== row?.issue.contentRevision, row?.issue.contentRevision);
         if (!row || removed) {
             el("change").hidden = false;
             el("change").textContent = row ? "Списания больше нет в отчёте." : "Задача больше не входит в текущую выборку.";
