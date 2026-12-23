@@ -321,6 +321,8 @@ body.theme-midnight {
 .dark-palette .theme-panel { box-shadow: 0 18px 54px #05062080; }
 .dark-palette .stat:nth-child(3) .glyph { color: #ffbf78; }
 .dark-palette .notice { color: #ffbdc6; background: #472539; }
+.notice.report-warning { color: #704300; background: #fff3cd; }
+.dark-palette .report-warning { color: #ffdf97; background: #493715; }
 .dark-palette .form-control::placeholder { color: #a6b0ce; }
 .dark-palette .hint .btn { border-color: #687694; }
 .dark-palette .hint .btn:is(:hover, [aria-expanded="true"]),

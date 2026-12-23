@@ -88,18 +88,28 @@ public class SyncService(
 
         List<Issue> issues = [];
         List<Issue>? originals = null;
-        SyncCheckpoint checkpoint;
+        SyncCheckpoint? checkpoint = null;
+        string? warning = null;
         IReadOnlyCollection<JiraUser> users;
         if (previous is null)
         {
-            await foreach (Issue issue in source.ReadAsync(ct))
+            List<UnavailableIssue> unavailable = [];
+            await foreach (Issue issue in source.ReadAsync(ct, unavailable))
             {
                 issues.Add(issue);
                 queue.Progress(issues.Count);
             }
 
-            checkpoint = new SyncCheckpoint(started, started, started);
             users = CollectUsers(directory, issues, issues.SelectMany(issue => issue.Entries));
+            if (unavailable.Count == 0)
+            {
+                checkpoint = new SyncCheckpoint(started, started, started);
+            }
+            else
+            {
+                // Пропуски могут быть старше окна частичного импорта. Следующая сверка должна быть полной.
+                warning = await RecoverIssuesAsync(issues, unavailable, ct);
+            }
         }
         else
         {
@@ -128,7 +138,8 @@ public class SyncService(
 
         Report report = new(source.Site, clock.GetUtcNow(), issues, projects)
         {
-            ScheduledFor = job.ScheduledFor
+            ScheduledFor = job.ScheduledFor,
+            Warning = warning
         };
 
         await publisher.PublishAsync(new ImportBatch(report, users, checkpoint, originals, previous?.Started), ct);
@@ -142,6 +153,58 @@ public class SyncService(
 
         logger.LogInformation("{Initiator} обновил отчёт. Полный импорт {Full}, получено проектов {Projects}, профилей {Users}, записано задач {Count}, списаний {Entries}",
             initiator, previous is null, projects?.Count, users.Count, issues.Count, issues.Sum(issue => issue.Entries.Count));
+    }
+
+    /// <summary>Оставляет прежние трудозатраты только для заново подтверждённых задач и доступных списаний.</summary>
+    private async Task<string> RecoverIssuesAsync(List<Issue> issues, List<UnavailableIssue> unavailable, CancellationToken ct)
+    {
+        int loaded = issues.Count;
+        if (loaded == 0)
+        {
+            throw SyncFailure.Invalid("Не удалось загрузить ни одной задачи Jira. Предыдущий отчёт сохранён.");
+        }
+
+        HashSet<string> keys = issues.Select(issue => issue.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> worklogs = issues.SelectMany(issue => issue.Entries).Select(entry => entry.Id).ToHashSet();
+        foreach (UnavailableIssue missing in unavailable)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (missing.VisibleWorklogs is null || keys.Contains(missing.Key))
+            {
+                continue;
+            }
+
+            Issue? prior = await store.IssueAsync(source.Site, missing.Key, ct, missing.Id);
+            if (prior is null || prior.JiraId != missing.Id || prior.Key != missing.Key)
+            {
+                continue;
+            }
+
+            if (prior.Entries.Any(entry => !missing.VisibleWorklogs.Contains(entry.Id) || worklogs.Contains(entry.Id)))
+            {
+                continue;
+            }
+
+            // Доступ к задаче и списаниям не подтверждает доступ к прежним текстам и вложениям.
+            List<TimeEntry> entries = prior.Entries.Select(entry => entry with { Comment = null, Note = null }).ToList();
+            issues.Add(prior with { Entries = entries, Content = null, ContentRevision = null });
+            keys.Add(prior.Key);
+            worklogs.UnionWith(entries.Select(entry => entry.Id));
+        }
+
+        int retained = issues.Count - loaded;
+        string summary = $"Обновление завершено с предупреждениями. Загружено задач {loaded}, не удалось обновить {unavailable.Count}.";
+        if (retained > 0)
+        {
+            summary += $" Для {retained} сохранены прежние трудозатраты.";
+        }
+
+        if (retained < unavailable.Count)
+        {
+            summary += $" В отчёт не вошло задач {unavailable.Count - retained}.";
+        }
+
+        return summary;
     }
 
     /// <summary>Заменяет все списания одной задачи, не пропуская изменения других задач при следующем импорте.</summary>

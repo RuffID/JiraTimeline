@@ -1,5 +1,4 @@
 using System.Text.Json;
-using HttpClientLibrary.Abstractions;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using static JiraTimeline.Infrastructure.Jira.JiraReader;
@@ -7,7 +6,7 @@ using static JiraTimeline.Infrastructure.Jira.JiraReader;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает все списания задачи, изолируя записи каждой попытки.</summary>
-internal sealed class WorklogReader(IHttpApiClient client, ILogger? logger)
+internal sealed class WorklogReader(IssueRequests requests, ILogger? logger)
 {
     /// <summary>При повторе всегда обращается к первой странице ресурса worklog.</summary>
     public Task<List<TimeEntry>> ReadAsync(string issueId, JsonElement fields, CancellationToken ct)
@@ -35,7 +34,7 @@ internal sealed class WorklogReader(IHttpApiClient client, ILogger? logger)
             else
             {
                 string resource = $"issue/{Uri.EscapeDataString(issueId)}/worklog?startAt={entries.Count}&maxResults=100";
-                page = await client.GetAsync<JsonElement>(resource, null, ct);
+                page = await requests.GetAsync(resource, issueId, "worklog", ct);
             }
 
             int start = entries.Count;

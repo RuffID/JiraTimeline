@@ -1,5 +1,4 @@
 using System.Text.Json;
-using HttpClientLibrary.Abstractions;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using static JiraTimeline.Infrastructure.Jira.JiraReader;
@@ -7,7 +6,7 @@ using static JiraTimeline.Infrastructure.Jira.JiraReader;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Собирает доступное содержимое задачи без запросов к адресам вложений и профилей.</summary>
-internal class IssueContentReader(IHttpApiClient client, ILogger? logger)
+internal class IssueContentReader(IssueRequests requests, ILogger? logger)
 {
     /// <summary>Проверяет принадлежность объектов и задаёт стабильный порядок независимо от выдачи Jira.</summary>
     public async Task<IssueContent> ReadAsync(string id, JsonElement fields, CancellationToken ct)
@@ -47,8 +46,9 @@ internal class IssueContentReader(IHttpApiClient client, ILogger? logger)
         {
             int start = items.Count;
             JsonElement page;
+            // Вложенная выдача может содержать только последние комментарии. Читаем с нуля через API.
             if (useEmbedded && start == 0 && fields.TryGetProperty("comment", out JsonElement embedded)
-                && embedded.ValueKind == JsonValueKind.Object)
+                && embedded.ValueKind == JsonValueKind.Object && IsFirstPage(embedded))
             {
                 page = embedded;
             }
@@ -56,7 +56,7 @@ internal class IssueContentReader(IHttpApiClient client, ILogger? logger)
             {
                 string path = FormattableString.Invariant(
                     $"issue/{Uri.EscapeDataString(id)}/comment?startAt={start}&maxResults=100&orderBy=created");
-                page = await client.GetAsync<JsonElement>(path, null, ct);
+                page = await requests.GetAsync(path, id, "comment", ct);
             }
 
             total = JiraPageChange.Check(page, start, total, id, "Обсуждение изменилось во время загрузки.");
@@ -83,6 +83,18 @@ internal class IssueContentReader(IHttpApiClient client, ILogger? logger)
                 throw SyncFailure.Invalid("Неполная страница обсуждения Jira.");
             }
         }
+    }
+
+    /// <summary>Отличает хвост обсуждения от недопустимого отрицательного смещения.</summary>
+    private static bool IsFirstPage(JsonElement embedded)
+    {
+        int start = embedded.GetProperty("startAt").GetInt32();
+        if (start < 0)
+        {
+            throw SyncFailure.Invalid("Отрицательное смещение страницы Jira.");
+        }
+
+        return start == 0;
     }
 
     /// <summary>Не допускает повтор записи внутри задачи и проверяет владельца.</summary>

@@ -114,16 +114,18 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     }
 
     /// <inheritdoc />
-    public IAsyncEnumerable<Issue> ReadAsync(CancellationToken ct)
+    public IAsyncEnumerable<Issue> ReadAsync(CancellationToken ct, ICollection<UnavailableIssue>? unavailable = null)
     {
         const string JQL = "created <= now() ORDER BY created ASC, key ASC";
-        return ReadIssuesAsync(JQL, true, ct);
+        return ReadIssuesAsync(JQL, true, ct, unavailable);
     }
 
     /// <summary>Продолжает поиск после исчерпания повторов и один раз перечитывает отложенные задачи по ID.</summary>
-    private async IAsyncEnumerable<Issue> ReadIssuesAsync(string jql, bool full, [EnumeratorCancellation] CancellationToken ct)
+    private async IAsyncEnumerable<Issue> ReadIssuesAsync(string jql, bool full, [EnumeratorCancellation] CancellationToken ct,
+        ICollection<UnavailableIssue>? unavailable = null)
     {
-        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger);
+        IssueRequests requests = new(client, logger, unavailable);
+        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger, requests);
         List<(string Key, string Id)> deferred = [];
         string fields = FIELDS;
         if (full)
@@ -138,6 +140,15 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             {
                 issue = await batch.ReadAsync(row, full, ct);
             }
+            catch (Exception failure) when (IssueRequests.IsLocal(failure))
+            {
+                ct.ThrowIfCancellationRequested();
+                string key = Required(row, "key");
+                string id = Required(row, "id");
+                requests.Failed(failure, key, id, final: false);
+                deferred.Add((key, id));
+                continue;
+            }
             catch (InvalidDataException failure) when (SyncFailure.CanDefer(failure))
             {
                 ct.ThrowIfCancellationRequested();
@@ -150,10 +161,23 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             yield return issue;
         }
 
+        requests.ResetFailures();
         foreach ((string key, string id) in deferred)
         {
             ct.ThrowIfCancellationRequested();
-            yield return await ReadCurrentAsync(key, id, batch, full, ct);
+            Issue current;
+            try
+            {
+                current = await ReadCurrentAsync(key, id, batch, full, ct);
+            }
+            catch (Exception failure) when (IssueRequests.IsLocal(failure))
+            {
+                ct.ThrowIfCancellationRequested();
+                requests.Failed(failure, key, id, final: true);
+                continue;
+            }
+
+            yield return current;
         }
     }
 
@@ -165,7 +189,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
             await AuthenticateAsync(ct);
         }
 
-        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger);
+        JiraIssueBatch batch = new(client, cache, clock ?? TimeProvider.System, logger, new IssueRequests(client));
         return await ReadCurrentAsync(key, jiraId, batch, true, ct);
     }
 
@@ -175,8 +199,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
         string issueKey = key;
         try
         {
-            string target = Uri.EscapeDataString(jiraId ?? key);
-            JsonElement row = await GetAsync($"issue/{target}?fields={FIELDS}", ct);
+            JsonElement row = await batch.CardAsync(jiraId ?? key, FIELDS, ct);
             string id = Required(row, "id");
             string currentKey = Required(row, "key");
             bool differentId = jiraId is not null && id != jiraId;
@@ -221,7 +244,7 @@ public class JiraReader(IHttpApiClient client, IOptions<JiraOptions> options,
     /// <inheritdoc />
     public Task<List<TimeEntry>> EntriesAsync(string issueId, CancellationToken ct)
     {
-        return new WorklogReader(client, logger).ReadAsync(issueId, default, ct);
+        return new WorklogReader(new IssueRequests(client), logger).ReadAsync(issueId, default, ct);
     }
 
     /// <summary>Обходит выдачу Jira по курсору и отбрасывает неполный или нестабильный результат.</summary>

@@ -133,13 +133,18 @@ public class ReportWriter(
         var old = await current.Select(row => new
         {
             row.Updated,
+            row.SyncStarted,
             Tasks = row.Issues.Count,
             Logs = row.Issues.SelectMany(issue => issue.Entries).Count()
         }).SingleOrDefaultAsync(ct);
 
+        // Пока нет полной основы, вебхук не должен вытеснить копию, на которую указывает предупреждение.
+        bool preserveBackup = batch?.IssueVersion is not null && old is { SyncStarted: null }
+            && await publications.Query(asNoTracking: true)
+                .AnyAsync(row => row.Site == site && row.Version == version && row.Warning != null && row.Previous != null, ct);
         byte[]? previous = null;
-        string? warning = null;
-        if (old is not null)
+        string? warning = batch?.Report.Warning;
+        if (old is not null && !preserveBackup)
         {
             List<JiraProject> catalog = await ProjectsAsync(site, ct);
             IAsyncEnumerable<IssueRow> stream = ArchiveIssues(current).AsAsyncEnumerable();
@@ -154,16 +159,30 @@ public class ReportWriter(
                     logs += old.Logs - originals.Sum(issue => issue.Entries.Count);
                 }
 
-                warning = Publication.Compare(old.Tasks, old.Logs, tasks, logs);
+                string? decrease = Publication.Compare(old.Tasks, old.Logs, tasks, logs);
+                if (decrease is not null)
+                {
+                    warning = string.Join(" ", warning, decrease).TrimStart();
+                }
             }
         }
 
-        DateTimeOffset? previousUpdated = old?.Updated;
         Guid next = Guid.NewGuid();
-        int changed = await publications.Query().Where(row => row.Site == site && row.Version == version)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next)
+        IQueryable<PublicationRow> target = publications.Query().Where(row => row.Site == site && row.Version == version);
+        int changed;
+        if (preserveBackup)
+        {
+            changed = await target.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next), ct);
+        }
+        else
+        {
+            DateTimeOffset? previousUpdated = old?.Updated;
+            bool keepWarning = batch?.IssueVersion is not null && old?.SyncStarted is null;
+            changed = await target.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next)
                 .SetProperty(row => row.Previous, previous).SetProperty(row => row.PreviousUpdated, previousUpdated)
-                .SetProperty(row => row.Warning, warning), ct);
+                .SetProperty(row => row.Warning, row => keepWarning && row.Warning != null ? row.Warning : warning), ct);
+        }
+
         if (changed != 1)
         {
             throw new DbUpdateConcurrencyException("Версия отчёта изменилась.");

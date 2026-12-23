@@ -7,7 +7,7 @@ using static JiraTimeline.Infrastructure.Jira.JiraReader;
 namespace JiraTimeline.Infrastructure.Jira;
 
 /// <summary>Читает все страницы журнала, сохраняя только переходы и один справочник на проход.</summary>
-internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider clock, ILogger? logger)
+internal sealed class StatusHistoryReader(IHttpApiClient client, IssueRequests requests, TimeProvider clock, ILogger? logger)
 {
     private Dictionary<string, StatusValue>? _statuses;
 
@@ -27,7 +27,7 @@ internal sealed class StatusHistoryReader(IHttpApiClient client, TimeProvider cl
         while (true)
         {
             int start = seen.Count;
-            JsonElement page = await client.GetAsync<JsonElement>($"{path}?startAt={start}&maxResults=100", null, ct);
+            JsonElement page = await requests.GetAsync($"{path}?startAt={start}&maxResults=100", id, "changelog", ct);
             total = JiraPageChange.Check(page, start, total, id, "Журнал Jira изменился во время загрузки.");
 
             foreach (JsonElement entry in page.GetProperty("values").EnumerateArray())
