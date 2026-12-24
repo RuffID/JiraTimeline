@@ -37,7 +37,7 @@ export function projectOptions(projects: JiraProject[]): [string, string][] {
 }
 
 export function defaults(): Filters {
-    return { mode: "work", text: "", values: {}, min: null, max: null, order: "spent", descending: true };
+    return { mode: "all", text: "", values: {}, min: null, max: null, order: "spent", descending: true };
 }
 
 export function total(logs: Entry[]): number {

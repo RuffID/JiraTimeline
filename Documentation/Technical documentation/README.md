@@ -46,7 +46,7 @@
 |---|---|---|
 | [Вход](../../JiraTimeline/Pages/LoginModel.cs), POST | `Login(login, password, rememberMe = false)` | Вход администратора |
 | [Отчёт](../../JiraTimeline/Pages/IndexModel.cs), GET | `Session` | `authenticated` и `token`, доступен и без входа |
-| Отчёт, GET | `Report(start, end, done, created, all, offset, version)` | Период UTC, режим отбора (по умолчанию по списаниям), смещение и версия. До 500 задач за запрос. Первая страница без каталога запускает загрузку проектов. |
+| Отчёт, GET | `Report(start, end, done, created, all, offset, version)` | Период UTC, режим отбора, смещение и версия. Без сохранённых настроек браузер передаёт `all=true`. Запрос без флагов отбирает задачи по списаниям. До 500 задач за запрос. Первая страница без каталога запускает загрузку проектов. |
 | Отчёт, GET | `Status` | Состояние очереди и сохранённая в БД версия публикации. |
 | Отчёт, POST | `Export` с [ExportQuery](../../JiraTimeline.Application/Models/Reporting/ExportQuery.cs) | Файл XLSX или стандартный JSON отказа. |
 | Отчёт, GET | `Catalog(kind, search, offset, version)` | По 60 записей полного справочника задач, списаний или профилей. |

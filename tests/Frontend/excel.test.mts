@@ -48,7 +48,7 @@ test("Excel использует весь отбор проекта до паг�
 test("Excel передаёт все выбранные ID авторов и подписи даже для вариантов без строк", () => {
     const data = [issue("P-1"), issue("Q-1")];
     data[0].entries.push({ id: "3", started, authorId: "skip", author: "Прочий", seconds: 1 });
-    const filters = { ...defaults(), order: "key", descending: false, values: {
+    const filters = { ...defaults(), mode: "work", order: "key", descending: false, values: {
         project: ["P", "Q"], author: ["secret-id", "other", "absent"], type: ["group:Ошибка", "id:2"],
         priority: ["Средний", "Низкий"], assignee: ["-", "assigned"], status: ["id:17", "id:18"]
     } };

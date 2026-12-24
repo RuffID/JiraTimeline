@@ -174,7 +174,7 @@ test("полный месяц распознаётся по обеим дата�
 
 test("сводка исключает пустые проекты, использует только выбранные часы и сортируется отдельно", () => {
     const extra = { ...one, key: "APP-1", project: "APP", entries: [entry(start, 90, "a")] };
-    const rows = selectRows([one, two, extra], month, defaults());
+    const rows = selectRows([one, two, extra], month, { ...defaults(), mode: "work" });
     const groups = groupProjects(rows, [{ key: "EMPTY", name: "Пустой" }], "spent", true);
     assert.deepEqual(groups.map(g => [g.key, g.spent, g.authors, g.issues]), [["OPS", 4200, 2, 1], ["APP", 90, 1, 1]]);
     assert.equal(groupProjects(rows, null, "key", false)[0].key, "APP");
@@ -186,6 +186,15 @@ test("у автора несколько списаний в задаче, ме�
     const rows = selectRows([changed, { ...two, entries: [entry(start, 90, "a")] }], month, defaults());
     assert.equal(authors(rows, "spent")[0].id, "b");
     assert.deepEqual(authors(rows, "issues")[0], { id: "a", name: "a", spent: 695, issues: 2 });
+});
+
+test("без сохранённого режима выбран «Все», явный выбор сохраняется", () => {
+    for (const raw of [null, "{", "{}", '{"filters":{"mode":"unknown"}}']) {
+        assert.equal(preferences(raw).filters.mode, "all");
+    }
+    for (const mode of ["work", "created", "done", "all"]) {
+        assert.equal(preferences(JSON.stringify({ filters: { mode } })).filters.mode, mode);
+    }
 });
 
 test("локальные настройки восстанавливают фильтры без прошлого периода и неверных значений", () => {
@@ -214,7 +223,7 @@ test("справочник содержит проект без задач, фи
 });
 
 test("границы периода по дате списания, независимо от даты решения", () => {
-    const rows = selectRows([one, two], month, defaults());
+    const rows = selectRows([one, two], month, { ...defaults(), mode: "work" });
     assert.equal(rows.length, 1);
     assert.equal(rows[0].spent, 4200);
     assert.equal(rows[0].logs.length, 2);

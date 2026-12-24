@@ -79,7 +79,7 @@ test("решённые за месяц включают старые списа�
     assert.equal(plot.length, 11);
     assert.equal(plot[0].children[0].children[0].title, "P-1 · 1 мин 1 с");
     assert.equal(plot.at(-1).children[0].children[0].title, "P-1 · 1 мин");
-    const work = selectRows([task], range, defaults());
+    const work = selectRows([task], range, { ...defaults(), mode: "work" });
     const month = summary(work, range, "work");
     assert.equal(month.spent, 60);
     assert.equal(month.values[9], 60);

@@ -26,7 +26,7 @@ test("открытые задачи отбираются по работе и с
     const work = { ...second, entries: [{ started: date, seconds: 60 }, { started: next, seconds: 120 }] };
     const done = { ...open, key: "P-4", resolved: date, status: "Done" };
     const source = [open, work, done, { ...legacy, created: next }];
-    const rows = selectRows(source, range, defaults());
+    const rows = selectRows(source, range, { ...defaults(), mode: "work" });
     assert.deepEqual(rows.map(row => row.spent), [60]);
     assert.equal(rows[0].duration, null);
     assert.deepEqual(selectRows(source, range, { ...defaults(), mode: "done" }).map(row => row.issue.key), ["P-4"]);
@@ -180,10 +180,25 @@ test("переключатель статуса восстанавливает I
     assert.equal(load.mock.callCount(), 0);
 });
 
+test("без настроек первый запрос и список режимов используют «Все»", async t => {
+    const { field, saved } = installDom(t);
+    const { bindDashboard, setReport, reportQuery } = await import("../../artifacts/frontend/pages/dashboard.js");
+    assert.equal(saved.has(storageKey), false);
+    bindDashboard(t.mock.fn(), t.mock.fn());
+    const query = reportQuery();
+    assert.deepEqual([query.all, query.created, query.done], ["true", "false", "false"]);
+    const issues = [{ ...open, created: query.start }];
+    setReport({ issues, projects: [], version: "first", updated: query.end,
+        index: { labels: issues, participants: [], tasks: 1, entries: 0, users: 0 } });
+    assert.equal(field("mode").value, "all");
+    assert.equal(field("issues").textContent, "1");
+    assert.equal(preferences(saved.get(storageKey)).filters.mode, "all");
+});
+
 test("режим «Все» перезагружает период, сохраняется и не расширяет график до даты создания", async t => {
     const { field, saved } = installDom(t);
     const { bindDashboard, setReport, reportQuery } = await import("../../artifacts/frontend/pages/dashboard.js");
-    saved.set(storageKey, JSON.stringify({ view: "table" }));
+    saved.set(storageKey, JSON.stringify({ view: "table", filters: { mode: "work" } }));
     const load = t.mock.fn();
     bindDashboard(load, t.mock.fn());
     const query = reportQuery();
