@@ -6,7 +6,7 @@
 
 ## Запуск
 
-[Domain](../../JiraTimeline.Domain) вычисляет срок запуска и сравнивает объёмы публикаций. [Application](../../JiraTimeline.Application) использует эти правила, проверяет доступ и задаёт порядок действий. [Infrastructure](../../JiraTimeline.Infrastructure) реализует интерфейсы Application для Jira и PostgreSQL. [Архитектурные тесты](../../JiraTimeline.Tests/Architecture/LayerTests.cs) проверяют направление ссылок в проектах и собранных DLL.
+[Domain](../../JiraTimeline.Domain) вычисляет срок запуска и сравнивает объёмы публикаций. [Application](../../JiraTimeline.Application) использует эти правила, проверяет доступ и задаёт порядок действий. [Infrastructure](../../JiraTimeline.Infrastructure) реализует интерфейсы Application для Jira и PostgreSQL. [Архитектурные тесты](../../tests/JiraTimeline.Tests/Architecture/LayerTests.cs) проверяют направление ссылок в проектах и собранных DLL.
 
 [Program.cs](../../JiraTimeline/Program.cs) собирает ASP.NET Core Razor Pages. [SiteRegistration](../../JiraTimeline/Hosting/SiteRegistration.cs) связывает обработчики страниц со сценариями Application, а их интерфейсы с адаптерами Jira и PostgreSQL. Отдельного сервера API нет. Зависимости EFCoreLibrary и HttpClientLibrary подключены [локальными ссылками](../../libs/JiraTimeline.Dependencies.props).
 
@@ -28,7 +28,7 @@
 | Существует, схема актуальна | Без копии и миграций |
 | Ошибка подключения, прав, проверки инструментов, копирования или миграции | Запуск прерывается. Автоматического удаления и пересоздания рабочей БД в этом сценарии нет. |
 
-Контракт координатора отражён в [DatabaseStartupTests](../../JiraTimeline.Tests/DatabaseStartupTests.cs). Автоматическая копия при смене схемы не создаёт историю импортов. [TimelineContextFactory](../../JiraTimeline.Infrastructure/Storage/Contexts/TimelineContextFactory.cs) без аргументов строит модель без строки подключения. Для EF целевой проект — [Infrastructure](../../JiraTimeline.Infrastructure/JiraTimeline.Infrastructure.csproj), стартовый — [сайт](../../JiraTimeline/JiraTimeline.csproj). Ветка `--configured` читает конфиг из текущего каталога.
+Контракт координатора отражён в [DatabaseStartupTests](../../tests/JiraTimeline.Tests/DatabaseStartupTests.cs). Автоматическая копия при смене схемы не создаёт историю импортов. [TimelineContextFactory](../../JiraTimeline.Infrastructure/Storage/Contexts/TimelineContextFactory.cs) без аргументов строит модель без строки подключения. Для EF целевой проект — [Infrastructure](../../JiraTimeline.Infrastructure/JiraTimeline.Infrastructure.csproj), стартовый — [сайт](../../JiraTimeline/JiraTimeline.csproj). Ветка `--configured` читает конфиг из текущего каталога.
 
 ## Контракт страниц
 
@@ -183,4 +183,4 @@
 | Расписание не обновило данные | Сопоставить минуту и зону сервера, занятость очереди, принятие задания и сообщение об окончании импорта. |
 | Нет изображения или обсуждения | При недоступном аватаре в фильтре остаются инициалы. Для иконок и вложений 404 может означать неподдерживаемый файл или сетевой сбой. Для обсуждения ошибка чтения Jira отображается как 502. |
 
-[Настройки журнала](../../JiraTimeline/appsettings.json) задают консоль и файлы с ежедневной ротацией, лимит 31 файл и дополнительную ротацию по размеру. [Изолированные проверки .NET](../../JiraTimeline.Tests) охватывают модель, запуск с подменами, импорт, расписание и детали. [Клиентские проверки](../../tests/Frontend) используют скомпилированные модули расчётов. Границы этих проверок и конкретные пробелы описаны в [разборе проблем](known-issues.md).
+[Настройки журнала](../../JiraTimeline/appsettings.json) задают консоль и файлы с ежедневной ротацией, лимит 31 файл и дополнительную ротацию по размеру. [Изолированные проверки .NET](../../tests/JiraTimeline.Tests) охватывают модель, запуск с подменами, импорт, расписание и детали. [Клиентские проверки](../../tests/Frontend) используют скомпилированные модули расчётов. Границы этих проверок и конкретные пробелы описаны в [разборе проблем](known-issues.md).

@@ -7,9 +7,12 @@
     <IsTestProject>true</IsTestProject>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin\**;obj\**;artifacts\**</DefaultItemExcludes>
   </PropertyGroup>
-  <Import Project="..\libs\JiraTimeline.Dependencies.props" />
-  <Import Project="..\JiraTimeline.Testing.props" />
+  <Import Project="..\..\libs\JiraTimeline.Dependencies.props" />
+  <Import Project="..\..\JiraTimeline.Testing.props" />
   <ItemGroup>
-    <ProjectReference Include="..\JiraTimeline\JiraTimeline.csproj" />
+    <ProjectReference Include="..\..\JiraTimeline\JiraTimeline.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Update="coverlet.collector" Version="10.1.1" />
   </ItemGroup>
 </Project>

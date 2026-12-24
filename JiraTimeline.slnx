@@ -24,10 +24,35 @@
     <File Path="libs/HttpClientLibrary.dll" />
     <File Path="libs/HttpClientLibrary.xml" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/JiraTimeline.Tests/JiraTimeline.Tests.csproj" />
+    <Project Path="tests/JiraTimeline.IntegrationTests/JiraTimeline.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Frontend/">
+    <File Path="tests/Frontend/avatars.test.mts" />
+    <File Path="tests/Frontend/charts.test.mts" />
+    <File Path="tests/Frontend/controls.test.mts" />
+    <File Path="tests/Frontend/description.test.mts" />
+    <File Path="tests/Frontend/discussion.test.mts" />
+    <File Path="tests/Frontend/dom.mts" />
+    <File Path="tests/Frontend/excel.test.mts" />
+    <File Path="tests/Frontend/http.test.mts" />
+    <File Path="tests/Frontend/identityImages.test.mts" />
+    <File Path="tests/Frontend/insights.test.mts" />
+    <File Path="tests/Frontend/issueRefresh.test.mts" />
+    <File Path="tests/Frontend/liveDetails.test.mts" />
+    <File Path="tests/Frontend/motion.test.mts" />
+    <File Path="tests/Frontend/multiFilters.test.mts" />
+    <File Path="tests/Frontend/refresh.test.mts" />
+    <File Path="tests/Frontend/regressions.test.mts" />
+    <File Path="tests/Frontend/report.test.mts" />
+    <File Path="tests/Frontend/session.test.mts" />
+    <File Path="tests/Frontend/statuses.test.mts" />
+    <File Path="tests/Frontend/themes.test.mts" />
+    <File Path="tests/Frontend/updates.test.mts" />
+  </Folder>
   <Project Path="JiraTimeline/JiraTimeline.csproj" />
   <Project Path="JiraTimeline.Domain/JiraTimeline.Domain.csproj" />
   <Project Path="JiraTimeline.Application/JiraTimeline.Application.csproj" />
   <Project Path="JiraTimeline.Infrastructure/JiraTimeline.Infrastructure.csproj" />
-  <Project Path="JiraTimeline.Tests/JiraTimeline.Tests.csproj" />
-  <Project Path="tests/JiraTimeline.IntegrationTests/JiraTimeline.IntegrationTests.csproj" />
 </Solution>

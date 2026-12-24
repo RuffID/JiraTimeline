@@ -13,4 +13,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <ProjectReference Include="..\..\JiraTimeline\JiraTimeline.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <PackageReference Update="coverlet.collector" Version="10.1.1" />
+  </ItemGroup>
 </Project>
