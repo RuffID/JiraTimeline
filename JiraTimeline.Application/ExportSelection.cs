@@ -16,7 +16,14 @@ public class ExportSelection(IReportStore store, IJiraSource source)
 
         if (query is null || query.Version == Guid.Empty || query.Start >= query.End ||
             query.Keys is not { Length: > 0 } || query.Keys.Any(string.IsNullOrWhiteSpace) ||
-            query.Done && query.Created || query.Entries < 0 || query.Seconds < 0 || query.Filters?.Length > 32767)
+            query.Entries < 0 || query.Seconds < 0 || query.Filters?.Length > 32767)
+        {
+            return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
+        }
+
+        ReportWindow window = new(query.Start.ToUniversalTime(), query.End.ToUniversalTime(), query.Done, 0,
+            query.Version, query.Created, query.All);
+        if (window.HasConflictingModes)
         {
             return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
         }
@@ -40,8 +47,6 @@ public class ExportSelection(IReportStore store, IJiraSource source)
         }
 
         Dictionary<string, Issue> found = new(StringComparer.Ordinal);
-        ReportWindow window = new(query.Start.ToUniversalTime(), query.End.ToUniversalTime(), query.Done, 0, query.Version,
-            query.Created);
         bool byIssue = query.Done || query.Created;
         Report? first = null;
         long seconds = 0;
@@ -63,21 +68,16 @@ public class ExportSelection(IReportStore store, IJiraSource source)
                     continue;
                 }
 
-                DateTimeOffset? date = issue.Resolved;
-                if (query.Created)
-                {
-                    date = issue.Created;
-                }
-
-                if (byIssue && (date is null || date < window.Start || date >= window.End))
+                if (query.Created && !window.Contains(issue.Created) || query.Done && !window.Contains(issue.Resolved))
                 {
                     return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
                 }
 
                 List<TimeEntry> logs = issue.Entries.Where(entry =>
                     (authors.Count == 0 || authors.Contains(entry.AuthorId)) &&
-                    (byIssue || entry.Started >= window.Start && entry.Started < window.End)).ToList();
-                if (logs.Count == 0 && (!byIssue || authors.Count != 0))
+                    (byIssue || window.Contains(entry.Started))).ToList();
+                bool allowEmpty = byIssue || query.All && (window.Contains(issue.Created) || window.Contains(issue.Resolved));
+                if (logs.Count == 0 && (!allowEmpty || authors.Count != 0))
                 {
                     return ServiceResult<Report>.Fail(ServiceError.InvalidExport);
                 }

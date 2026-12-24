@@ -7,6 +7,7 @@ import { details } from "../../artifacts/frontend/ui/views.js";
 import { defaults, extent, selectRows } from "../../artifacts/frontend/state/report.js";
 import { catalogs, directory, labelSelection } from "../../artifacts/frontend/state/catalog.js";
 import { preferences, storageKey } from "../../artifacts/frontend/state/preferences.js";
+import { caption } from "../../artifacts/frontend/state/range.js";
 import { workbookRequest } from "../../artifacts/frontend/state/export.js";
 
 const start = +new Date(2026, 2, 1);
@@ -177,4 +178,26 @@ test("переключатель статуса восстанавливает I
     assert.equal(select.value, "id:8");
     assert.equal(field("issues").textContent, "1");
     assert.equal(load.mock.callCount(), 0);
+});
+
+test("режим «Все» перезагружает период, сохраняется и не расширяет график до даты создания", async t => {
+    const { field, saved } = installDom(t);
+    const { bindDashboard, setReport, reportQuery } = await import("../../artifacts/frontend/pages/dashboard.js");
+    saved.set(storageKey, JSON.stringify({ view: "table" }));
+    const load = t.mock.fn();
+    bindDashboard(load, t.mock.fn());
+    const query = reportQuery();
+    assert.equal(query.all, "false");
+    field("mode").value = "all";
+    field("mode").onchange();
+    assert.equal(load.mock.callCount(), 1);
+    assert.deepEqual(reportQuery(), { ...query, created: "false", done: "false", all: "true" });
+    const issues = [{ ...open, created: new Date(Date.parse(query.start) - 86400000).toISOString(), resolved: query.start }];
+    setReport({ issues, projects: [], version: "v1", updated: query.end,
+        index: { labels: issues, participants: [], tasks: 1, entries: 0, users: 0 } });
+    assert.equal(field("issues").textContent, "1");
+    assert.equal(preferences(saved.get(storageKey)).filters.mode, "all");
+    assert.match(field("scope").textContent, /часы только за период/);
+    const month = { start: Date.parse(query.start), end: Date.parse(query.end), scale: "month" };
+    assert.equal(field("trend-label").textContent, "Списания · " + caption(month));
 });

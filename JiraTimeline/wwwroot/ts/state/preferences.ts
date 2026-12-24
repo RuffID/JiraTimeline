@@ -67,7 +67,7 @@ export function preferences(raw: string | null): Preferences {
     }
     const f = data.filters;
     if (!f) return p;
-    if (f.mode === "done" || f.mode === "created") p.filters.mode = f.mode;
+    if (f.mode === "done" || f.mode === "created" || f.mode === "all") p.filters.mode = f.mode;
     if (orders.includes(f.order)) p.filters.order = f.order;
     if (typeof f.descending === "boolean") p.filters.descending = f.descending;
     if (typeof f.text === "string") p.filters.text = f.text;

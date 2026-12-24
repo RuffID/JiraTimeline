@@ -4,6 +4,7 @@ export interface ExportQuery {
     end: string;
     done: boolean;
     created: boolean;
+    all: boolean;
     timeZone: string;
     keys: string[];
     author: string | null;

@@ -48,7 +48,7 @@ function persist() {
 
 export function reportQuery() {
     return { start: new Date(range.start).toISOString(), end: new Date(range.end).toISOString(),
-        done: String(filters.mode === "done"), created: String(filters.mode === "created") };
+        done: String(filters.mode === "done"), created: String(filters.mode === "created"), all: String(filters.mode === "all") };
 }
 
 export function setReport(data: Report) {
@@ -93,7 +93,7 @@ export function setReport(data: Report) {
 function showInsights(kind: string) {
     const data = report;
     if (!data) return;
-    const names = { work: "Списания", done: "Решённые задачи", created: "Созданные задачи" };
+    const names = { work: "Списания", done: "Решённые задачи", created: "Созданные задачи", all: "Все" };
     const scope = names[filters.mode] + " · " + caption(range);
     insights(kind, rows, data.projects, scope, row => void showDetails(row, data.site), (field, value) => {
         if (field === "project") {
@@ -166,7 +166,8 @@ function render(resetPage = false) {
     el("count").textContent = count ? String(count) : "";
     const scope = {
         work: "Часы по дате списания", done: "Все часы по задачам, решённым за период",
-        created: "Все часы по задачам, созданным за период"
+        created: "Все часы по задачам, созданным за период",
+        all: "Созданы, решены или со списаниями за период · часы только за период"
     }[filters.mode];
     const scopeLabel = el("scope");
     scopeLabel.textContent = scope + " · " + caption(range) + (board ? "  ·  Шкала " + caption(axis) : "")

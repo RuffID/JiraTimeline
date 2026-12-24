@@ -73,15 +73,17 @@ public class ReportStore(
     {
         DateTimeOffset start = window?.Start ?? DateTimeOffset.MinValue;
         DateTimeOffset end = window?.End ?? DateTimeOffset.MaxValue;
-        bool all = window is null;
-        bool done = window?.Done == true;
-        bool created = window?.Created == true;
+        bool unbounded = window is null;
+        bool done = window is { Done: true } or { All: true };
+        bool created = window is { Created: true } or { All: true };
+        bool work = window is { Done: false, Created: false };
         int offset = window?.Offset ?? 0;
+
         return row => new Report(row.Site, row.Updated,
-            row.Issues.Where(issue => all
+            row.Issues.Where(issue => unbounded
                     || done && issue.Resolved >= start && issue.Resolved < end
                     || created && issue.Created >= start && issue.Created < end
-                    || !done && !created && issue.Entries.Any(entry => entry.Started >= start && entry.Started < end))
+                    || work && issue.Entries.Any(entry => entry.Started >= start && entry.Started < end))
                 .OrderBy(issue => issue.Key).Skip(offset).Take(ReportWindow.PAGE_SIZE + 1)
                 .Select(issue => new Issue(
                     issue.Key, issue.Summary, issue.Project, issue.Type, issue.Status, issue.Priority,

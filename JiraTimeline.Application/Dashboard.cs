@@ -14,7 +14,7 @@ public class Dashboard(IReportStore store, IJiraSource source, SyncQueue queue)
             return ServiceResult<Report>.Fail(ServiceError.Unauthorized);
         }
 
-        if (window is not null && (window.Offset < 0 || window.Start >= window.End || window.Done && window.Created))
+        if (window is not null && (window.Offset < 0 || window.Start >= window.End || window.HasConflictingModes))
         {
             return ServiceResult<Report>.Fail(ServiceError.InvalidRange);
         }

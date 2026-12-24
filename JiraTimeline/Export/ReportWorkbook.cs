@@ -56,6 +56,10 @@ internal class ReportWorkbook(Report report, ExportQuery query, TimeZoneInfo zon
         {
             mode = "Созданные за период задачи · все их списания";
         }
+        else if (query.All)
+        {
+            mode = "Все · создание, решение или списание за период · часы только за период";
+        }
 
         return $"{Local(query.Start):dd.MM.yyyy} — {Local(query.End.AddTicks(-1)):dd.MM.yyyy}    /    {mode}    /    {zone.Id}";
     }

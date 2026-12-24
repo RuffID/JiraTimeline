@@ -47,7 +47,7 @@ export function workbookRequest(selection: Selection) {
     const name = "JiraTimeline_" + dateInput(range.start) + "_" + dateInput(range.end - 1) + ".xlsx";
     const payload: ExportQuery = {
         version, start: new Date(range.start).toISOString(), end: new Date(range.end).toISOString(),
-        done: filters.mode === "done", created: filters.mode === "created",
+        done: filters.mode === "done", created: filters.mode === "created", all: filters.mode === "all",
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         keys: rows.map(row => row.issue.key), author: authors.length === 1 ? authors[0] : null,
         authors: authors.length > 1 ? authors : null,

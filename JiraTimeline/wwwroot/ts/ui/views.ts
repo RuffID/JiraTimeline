@@ -5,7 +5,7 @@ import type { Issue, JiraProject } from "../api/models.js";
 import { el, hours, node } from "../shared/dom.js";
 import { countTo, play, tween } from "../shared/motion.js";
 import { worklogs } from "./worklogs.js";
-import { buckets, extent, facets, filterValue, selectedValues, total, type Filters, type Order, type Row } from "../state/report.js";
+import { buckets, extent, facets, filterValue, includesLifetimeHours, selectedValues, total, type Filters, type Order, type Row } from "../state/report.js";
 import type { Directory } from "../state/catalog.js";
 import { choiceOption } from "./choices.js";
 import { caption, ticks, trendHeight, trendLabels, type Period, type Tick } from "../state/range.js";
@@ -60,7 +60,7 @@ export function summary(rows: Row[], range: Period, mode: Filters["mode"]) {
     countTo(el("people"), new Set(entries.map(entry => entry.authorId)).size);
 
     // Для отбора по задаче включаем списания из предыдущих периодов.
-    const axis = mode !== "work" ? extent(rows, range) : range;
+    const axis = includesLifetimeHours(mode) ? extent(rows, range) : range;
     const parts = ticks(axis);
     el("trend-label").textContent = "Списания · " + caption(axis);
     const values = buckets(entries, parts);

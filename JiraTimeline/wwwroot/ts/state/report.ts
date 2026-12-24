@@ -19,7 +19,7 @@ export function filterValue(values: string[]): FilterValue | undefined {
 export const orders = ["spent", "resolved", "created", "key", "summary", "project", "assignee", "duration", "type", "priority", "status"] as const;
 export type Order = typeof orders[number];
 export interface Filters {
-    mode: "work" | "done" | "created";
+    mode: "work" | "done" | "created" | "all";
     text: string;
     values: Partial<Record<Facet, FilterValue>>;
     min: number | null;
@@ -66,8 +66,13 @@ export function matchesType(issue: Pick<Issue, "typeId" | "type">, selected?: st
     return !selected || typeKey(issue) === selected || typeGroup(issue.type) === selected;
 }
 
+export function includesLifetimeHours(mode: Filters["mode"]): boolean {
+    return mode === "created" || mode === "done";
+}
+
 export function selectRows(issues: Issue[], range: Period, filters: Filters): Row[] {
     const rows: Row[] = [];
+    const lifetime = includesLifetimeHours(filters.mode);
     const query = filters.text.trim().toLowerCase();
     const selected = (key: Facet) => new Set(selectedValues(filters.values[key]));
     const projects = selected("project"), types = selected("type"), statuses = selected("status");
@@ -84,8 +89,12 @@ export function selectRows(issues: Issue[], range: Period, filters: Filters): Ro
 
         // Автор относится к записи, а исполнитель — к задаче. Чужие часы в итог не попадают.
         const logs = issue.entries.filter(log => (!authors.size || authors.has(log.authorId))
-            && (filters.mode !== "work" || inside(range, log.started)));
-        if (!logs.length && (filters.mode === "work" || authors.size)) continue;
+            && (lifetime || inside(range, log.started)));
+        if (!logs.length) {
+            if (filters.mode === "work" || authors.size) continue;
+            if (filters.mode === "all" && !inside(range, issue.created)
+                && (!issue.resolved || !inside(range, issue.resolved))) continue;
+        }
         const spent = total(logs);
         if (filters.min !== null && spent < filters.min * 3600) continue;
         if (filters.max !== null && spent > filters.max * 3600) continue;

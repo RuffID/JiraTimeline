@@ -234,6 +234,7 @@ public class ExportTests
         IActionResult visitor = await setup.Page<IndexModel>("other").OnPostExportAsync(query, _ct);
         IActionResult empty = await page.OnPostExportAsync(query with { Keys = [] }, _ct);
         IActionResult conflict = await page.OnPostExportAsync(query with { Created = true, Done = true }, _ct);
+        IActionResult mixed = await page.OnPostExportAsync(query with { Created = true, All = true }, _ct);
         IActionResult badZone = await page.OnPostExportAsync(query with { TimeZone = "wrong/zone" }, _ct);
         IActionResult duplicate = await page.OnPostExportAsync(query with { Keys = ["P-1", "P-1"] }, _ct);
         IActionResult both = await page.OnPostExportAsync(query with { Authors = ["b", "c"] }, _ct);
@@ -249,6 +250,7 @@ public class ExportTests
         Error(visitor, 401);
         Error(empty, 400);
         Error(conflict, 400);
+        Error(mixed, 400);
         Error(badZone, 400);
         Error(duplicate, 400);
         Error(both, 400);

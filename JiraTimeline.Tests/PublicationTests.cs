@@ -92,14 +92,15 @@ public class PublicationTests
 
     /// <summary>Проверяет перевод ограничений периода и страниц непосредственно провайдером PostgreSQL.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ProjectsPeriodBeforeReading(bool done)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void ProjectsPeriodBeforeReading(bool done, bool all)
     {
         // Arrange
         using TimelineContext context = new TimelineContextFactory().CreateDbContext([]);
         DateTimeOffset start = DateTimeOffset.UnixEpoch;
-        ReportWindow window = new(start, start.AddDays(1), done, 500, Guid.NewGuid());
+        ReportWindow window = new(start, start.AddDays(1), done, 500, Guid.NewGuid(), All: all);
 
         // Act
         string sql = context.Set<ImportRow>().AsNoTracking().Select(ReportStore.Summary(window)).ToQueryString();
@@ -115,6 +116,11 @@ public class PublicationTests
         Assert.DoesNotContain("Note", sql);
         Assert.DoesNotContain("Previous", sql);
         Assert.Equal(!done, sql.Contains("EXISTS", StringComparison.Ordinal));
+        if (all)
+        {
+            Assert.Contains("\"Created\" >=", sql);
+            Assert.Contains("\"Resolved\" >=", sql);
+        }
     }
 
     /// <summary>Проверяет набор полей одной пакетной записи без открытия соединения.</summary>

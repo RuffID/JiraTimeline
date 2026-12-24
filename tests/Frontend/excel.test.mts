@@ -61,7 +61,7 @@ test("Excel передаёт все выбранные ID авторов и по
     const rows = selectRows(data, range, filters);
     const { payload } = workbookRequest({ version: "v3", range, filters, rows, choices });
     assert.deepEqual(JSON.parse(JSON.stringify(payload)), {
-        version: "v3", start: started, end: new Date(range.end).toISOString(), done: false, created: false,
+        version: "v3", start: started, end: new Date(range.end).toISOString(), done: false, created: false, all: false,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, keys: ["P-1", "Q-1"], author: null,
         authors: ["secret-id", "other", "absent"], entries: 4, seconds: 21600, projectKeys: null,
         filters: "Проект P, Q   ·   Автор Аня, Иван, Катя   ·   Исполнитель Без исполнителя, Борис" +
@@ -71,6 +71,19 @@ test("Excel передаёт все выбранные ID авторов и по
     assert.equal(long.payload.filters.length, 32767);
     assert.ok(long.payload.filters.endsWith("…"));
     assert.equal(long.payload.seconds, 21600);
+});
+
+test("Excel в режиме «Все» сохраняет нулевые строки и считает только часы за период", () => {
+    const filters = { ...defaults(), mode: "all" };
+    const first = issue("P-1");
+    first.entries[1].started = new Date(range.end).toISOString();
+    const tasks = selectRows([first, { ...issue("P-2"), entries: [] }], range, filters);
+    const { payload } = workbookRequest({ version: "v", range, filters, rows: tasks });
+    assert.deepEqual(JSON.parse(JSON.stringify(payload)), {
+        version: "v", start: started, end: new Date(range.end).toISOString(), done: false, created: false, all: true,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, keys: ["P-1", "P-2"], author: null,
+        authors: null, entries: 1, seconds: 3600, projectKeys: null, filters: null
+    });
 });
 
 test("Excel учитывает сортировку проектов и решённые задачи без времени", () => {

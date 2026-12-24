@@ -224,6 +224,21 @@ test("границы периода по дате списания, незави
     assert.equal(sums.reduce((a, b) => a + b), 4200);
 });
 
+test("«Все» объединяет события без дублей и ограничивает часы выбранным периодом", () => {
+    const created = { ...two, key: "OPS-3", created: iso(start), resolved: null };
+    const overlap = { ...one, key: "OPS-4", created: iso(start), resolved: iso(start + 1), entries: [one.entries[1]] };
+    const outside = { ...one, key: "OPS-5", resolved: iso(month.end), entries: [one.entries[0], one.entries[3]] };
+    const issues = [one, { ...two, entries: [one.entries[0]] }, created, overlap, outside];
+    const filters = { ...defaults(), mode: "all", order: "key", descending: false };
+    const rows = selectRows(issues, month, filters);
+    assert.deepEqual(rows.map(row => [row.issue.key, row.spent]), [
+        ["OPS-2", 0], ["OPS-3", 0], ["OPS-4", 600], ["OPS-21", 4200]
+    ]);
+    assert.deepEqual(selectRows(issues, month, { ...filters, text: "ops-3" }).map(row => row.issue.key), ["OPS-3"]);
+    const author = selectRows(issues, month, { ...filters, values: { author: "b" } });
+    assert.deepEqual(author.map(row => [row.issue.key, row.spent]), [["OPS-21", 3600]]);
+});
+
 test("дата решения включает задачу без списаний и часы до периода", () => {
     const third = { ...one, key: "OPS-3", resolved: iso(start + 1), entries: [one.entries[0]] };
     const rows = selectRows([one, two, third], month, { ...defaults(), mode: "done" });
