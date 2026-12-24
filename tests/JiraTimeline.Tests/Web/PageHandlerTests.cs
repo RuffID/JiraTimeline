@@ -31,6 +31,7 @@ public class PageHandlerTests
             await page.OnGetReportAsync(_start, _start.AddDays(1), true, 0, version, _ct),
             await page.OnGetCatalogAsync("user", null, 0, version, _ct),
             await page.OnGetStatusAsync(_ct),
+            await page.OnGetImageVersionsAsync(_ct),
             await page.OnGetScheduleAsync(_ct),
             await page.OnGetDescriptionAsync("ABC-1", setup.Details.Revision, _ct),
             await page.OnPostScheduleAsync(true, "11:30", _ct),
@@ -54,6 +55,8 @@ public class PageHandlerTests
         // Assert
         Assert.Equal("/Login", Assert.IsType<RedirectToPageResult>(initial).PageName);
         Assert.False(session.GetProperty("authenticated").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, session.GetProperty("imageScope").ValueKind);
+        Assert.Equal(0, setup.ImageIndex.Reads);
         Assert.All(results, result => Error(result, 401));
         Assert.All(images, image => Assert.IsType<NotFoundResult>(image));
         Assert.Empty(setup.Transport.Paths);
@@ -92,6 +95,7 @@ public class PageHandlerTests
 
         // Assert
         Assert.True(session.GetProperty("authenticated").GetBoolean());
+        Assert.Equal(64, session.GetProperty("imageScope").GetString()?.Length);
         Assert.False(string.IsNullOrEmpty(session.GetProperty("token").GetString()));
         Assert.Equal(version, result.GetProperty("version").GetGuid());
         Assert.Equal(version, state.GetProperty("version").GetGuid());
@@ -250,6 +254,7 @@ public class PageHandlerTests
         // Assert
         FileContentResult image = Assert.IsType<FileContentResult>(missing);
         Assert.Equal("image/gif", image.ContentType);
+        Assert.False(page.Response.Headers.ContainsKey("X-Image-Version"));
         Assert.Equal("GIF89a"u8.ToArray(), image.FileContents[..6]);
         Assert.Equal(new byte[] { 1, 0, 1, 0 }, image.FileContents[6..10]);
         Assert.Equal("nosniff", page.Response.Headers.XContentTypeOptions.ToString());
@@ -315,6 +320,29 @@ public class PageHandlerTests
         Assert.Equal("nosniff", page.Response.Headers.XContentTypeOptions.ToString());
         Assert.Equal("default-src 'none'; sandbox", page.Response.Headers.ContentSecurityPolicy.ToString());
         Assert.Equal(3, setup.Transport.Paths.Count);
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(setup.Transport.Bytes)),
+            page.Response.Headers["X-Image-Version"].ToString());
+    }
+
+    /// <summary>Список версий работает без загрузки картинок и сохраняет раздельные ключи.</summary>
+    [Fact]
+    public async Task ReadsImageVersionsWithoutDownloadingFiles()
+    {
+        // Arrange
+        await using PageServices setup = new();
+        setup.ImageIndex.Versions.Projects["A"] = "one";
+        setup.ImageIndex.Versions.Types["A"] = "two";
+        setup.ImageIndex.Versions.Avatars["A"] = null;
+        IndexModel page = setup.Page<IndexModel>();
+
+        // Act
+        JsonElement data = Data(await page.OnGetImageVersionsAsync(_ct));
+
+        // Assert
+        Assert.Equal("one", data.GetProperty("projects").GetProperty("A").GetString());
+        Assert.Equal("two", data.GetProperty("types").GetProperty("A").GetString());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("avatars").GetProperty("A").ValueKind);
+        Assert.Empty(setup.Transport.Paths);
     }
 
     /// <summary>Описание возвращается отдельно и только для действующей редакции.</summary>

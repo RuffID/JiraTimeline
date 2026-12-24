@@ -9,6 +9,7 @@ public class IconRow
     public required IconKind Kind { get; init; }
     public required string Id { get; init; }
     public byte[]? Image { get; set; }
+    public string? ImageVersion { get; private set; }
     public string? MediaType { get; set; }
     public DateTimeOffset? LoadedAt { get; set; }
 }

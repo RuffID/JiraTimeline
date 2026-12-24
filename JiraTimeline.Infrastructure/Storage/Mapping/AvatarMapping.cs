@@ -11,6 +11,8 @@ public class AvatarMapping : IEntityTypeConfiguration<AvatarRow>
     public void Configure(EntityTypeBuilder<AvatarRow> builder)
     {
         builder.ToTable("AuthorAvatars");
+        builder.Property(row => row.ImageVersion)
+            .HasComputedColumnSql("encode(sha256(\"Image\"), 'hex')", stored: true);
         builder.HasKey(row => row.Id);
     }
 }

@@ -47,17 +47,42 @@ public class ImageService(
         return await CacheIconAsync(cacheKey, token => images.ProjectIconAsync(id, token), ct);
     }
 
-    /// <summary>Повторно использует иконку 15 минут и сохраняет только успешные загрузки.</summary>
+    /// <summary>Сразу возвращает сохранённую иконку. Сверка с Jira не задерживает показ.</summary>
     private async Task<JiraImage?> CacheIconAsync(
         IconKey key, Func<CancellationToken, Task<JiraImage?>> read, CancellationToken ct)
     {
-        DateTimeOffset now = clock.GetUtcNow();
-        JiraImage? cached = await icons.FindAsync(key, now.AddMinutes(-15), ct);
+        JiraImage? cached = await icons.FindAsync(key, DateTimeOffset.MinValue, ct);
         if (cached is not null)
         {
             return cached;
         }
 
+        return await DownloadAsync(key, read, ct);
+    }
+
+    /// <summary>Сверяет ранее загруженную иконку текущего сайта по внутреннему ID.</summary>
+    internal async Task RefreshAsync(IconKey key, CancellationToken ct)
+    {
+        if (key.Site != jira.Site || string.IsNullOrEmpty(key.Id) || !key.Id.All(char.IsAsciiDigit))
+        {
+            return;
+        }
+
+        if (key.Kind == IconKind.Project)
+        {
+            await DownloadAsync(key, token => images.ProjectIconAsync(key.Id, token), ct);
+        }
+        else if (key.Kind == IconKind.IssueType)
+        {
+            await DownloadAsync(key, token => images.TypeIconAsync(key.Id, token), ct);
+        }
+    }
+
+    /// <summary>Оставляет прежнюю иконку в хранилище при сбое Jira.</summary>
+    private async Task<JiraImage?> DownloadAsync(
+        IconKey key, Func<CancellationToken, Task<JiraImage?>> read, CancellationToken ct)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
         JiraImage? image = await ReadAsync(read, ct);
         if (image is not null)
         {

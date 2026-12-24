@@ -84,6 +84,7 @@ public class RegistrationTests
         Assert.IsType<SyncService>(services.GetRequiredService<SyncService>());
         Assert.IsType<ScheduleStore>(services.GetRequiredService<IScheduleStore>());
         Assert.IsType<DetailStore>(services.GetRequiredService<IDetailStore>());
+        Assert.IsType<ImageIndex>(services.GetRequiredService<IImageIndex>());
         Assert.IsType<CommentCacheService>(services.GetRequiredService<ICommentCache>());
         Assert.IsType<CommentCache>(services.GetRequiredService<ICommentRepository>());
         Assert.False(services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently);
@@ -92,7 +93,8 @@ public class RegistrationTests
             item => Assert.IsType<SiteBindingService>(item),
             item => Assert.IsType<SyncWorker>(item),
             item => Assert.IsType<ScheduleWorker>(item),
-            item => Assert.IsType<WebhookWorker>(item));
+            item => Assert.IsType<WebhookWorker>(item),
+            item => Assert.IsType<ImageRefreshWorker>(item));
         Assert.IsType<WebhookService>(services.GetRequiredService<IWebhookInbox>());
         Assert.IsType<WebhookInbox>(services.GetRequiredService<IWebhookStore>());
         Assert.Equal("https://example.atlassian.net/rest/api/3/", client.BaseAddress?.AbsoluteUri);

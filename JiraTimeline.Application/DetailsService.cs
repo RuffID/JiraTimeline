@@ -38,6 +38,12 @@ public class DetailsService(
             return null;
         }
 
+        return await ReadAvatarAsync(id, false, ct);
+    }
+
+    /// <summary>Проверяет срок ещё раз, поскольку адрес или изображение могли измениться в очереди.</summary>
+    internal async Task<Avatar?> ReadAvatarAsync(string id, bool refresh, CancellationToken ct)
+    {
         AvatarSource? entry = await store.FindAsync(source.Site, id, ct);
         if (entry is null)
         {
@@ -51,7 +57,7 @@ public class DetailsService(
             cutoff = now.AddMinutes(-10);
         }
 
-        if (entry.Checked > cutoff)
+        if (entry.Checked > cutoff || (!refresh && entry.Image is not null))
         {
             return entry.Image;
         }

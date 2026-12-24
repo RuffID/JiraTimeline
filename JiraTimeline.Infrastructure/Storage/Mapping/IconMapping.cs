@@ -11,6 +11,8 @@ public class IconMapping : IEntityTypeConfiguration<IconRow>
     public void Configure(EntityTypeBuilder<IconRow> builder)
     {
         builder.ToTable("JiraIcons");
+        builder.Property(row => row.ImageVersion)
+            .HasComputedColumnSql("encode(sha256(\"Image\"), 'hex')", stored: true);
         builder.HasKey(row => new { row.Site, row.Kind, row.Id });
         builder.Property(row => row.Kind).HasConversion<string>();
     }

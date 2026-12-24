@@ -59,8 +59,17 @@ public class AvatarValidationTests
         await store.CacheAsync(source.Site, "id", "/avatar", new AvatarDownload(saved, false), clock.Now.AddDays(-2), ct);
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
         DetailsService service = new(source, store, reader, clock);
+        ImageCatalog catalog = CreateCatalog(source, service, clock, transport, http);
 
         // Act
+        Avatar? before = await service.AvatarAsync(admin, "id", ct);
+
+        // Assert
+        Assert.Same(saved, before);
+        Assert.Empty(transport.Paths);
+
+        // Act
+        await catalog.RefreshAsync(ct);
         Avatar? first = await service.AvatarAsync(admin, "id", ct);
         clock.Now = clock.Now.AddMinutes(9);
         Avatar? cached = await service.AvatarAsync(admin, "id", ct);
@@ -72,7 +81,7 @@ public class AvatarValidationTests
 
         // Act
         clock.Now = clock.Now.AddMinutes(1);
-        await service.AvatarAsync(admin, "id", ct);
+        await catalog.RefreshAsync(ct);
 
         // Assert
         if (keep)
@@ -121,10 +130,12 @@ public class AvatarValidationTests
         CancellationToken ct = TestContext.Current.CancellationToken;
         ClaimsPrincipal admin = new(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "bootstrap")], "cookie"));
         DetailsService service = new(source, store, new ExpiredDownload(), clock);
+        ImageCatalog catalog = CreateCatalog(source, service, clock, transport, http);
 
         await store.CacheAsync(source.Site, "id", "/avatar", new AvatarDownload(image, false), clock.Now.AddDays(-1), ct);
 
         // Act
+        await catalog.RefreshAsync(ct);
         Avatar? result = await service.AvatarAsync(admin, "id", ct);
 
         // Assert
@@ -133,6 +144,19 @@ public class AvatarValidationTests
         Assert.NotNull(saved);
         Assert.True(saved.Retry);
         Assert.Equal(clock.Now, saved.Checked);
+    }
+
+    /// <summary>Передаёт фоновому сценарию ранее показанный профиль.</summary>
+    private static ImageCatalog CreateCatalog(JiraReader source, DetailsService service, Clock clock,
+        ImageClient transport, HttpClient http)
+    {
+        ImageIndexStub index = new();
+        index.Due.Avatars.Add("id");
+        ImageReader reader = new(new HttpApiClient(http, NullLogger<HttpApiClient>.Instance), transport);
+        ImageService images = new(source, reader, new DiscussionStoreStub(), new IconStoreStub(), clock,
+            NullLogger<ImageService>.Instance);
+
+        return new ImageCatalog(source, index, images, service, clock);
     }
 
     /// <summary>Имитирует отмену загрузки по внутреннему тайм-ауту без отмены запроса страницы.</summary>

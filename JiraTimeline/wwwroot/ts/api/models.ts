@@ -94,4 +94,9 @@ export interface SyncState {
     full: boolean; incremental: boolean; refreshingIssue: boolean; checkedAt: string | null;
 }
 export interface ScheduleSettings { enabled: boolean; time: string; serverTime: string; zone: string }
-export interface Session { authenticated: boolean; token: string }
+export interface Session { authenticated: boolean; token: string; imageScope: string | null }
+export interface ImageVersions {
+    projects: Record<string, string | null>;
+    types: Record<string, string | null>;
+    avatars: Record<string, string | null>;
+}

@@ -8,16 +8,23 @@ export function avatar(id: string | null, name: string, hideMissing = false) {
     const image = node("img");
     image.alt = "";
     const showFallback = () => {
-        if (hideMissing) face.remove();
-        else if (image.dataset.identity !== undefined) image.classList.remove("loaded");
+        if (image.dataset.identity !== undefined) {
+            image.classList.remove("loaded");
+            if (hideMissing) face.hidden = true;
+        }
+        else if (hideMissing) face.remove();
         else image.remove();
     };
     image.onload = () => {
         // Прозрачная заглушка сервера оставляет инициалы видимыми.
         if (image.naturalWidth === 1 && image.naturalHeight === 1) showFallback();
-        else image.classList.add("loaded");
+        else {
+            face.hidden = false;
+            image.classList.add("loaded");
+        }
     };
     image.onerror = showFallback;
+    if (hideMissing) image.dataset.compactAvatar = "";
     setIdentityImage(image, "?" + new URLSearchParams({ handler: "Avatar", id }));
     face.append(image);
     return face;

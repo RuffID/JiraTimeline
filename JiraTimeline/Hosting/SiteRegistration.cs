@@ -42,6 +42,7 @@ public static class SiteRegistration
         services.AddHostedService<SyncWorker>();
         services.AddHostedService<ScheduleWorker>();
         services.AddHostedService<WebhookWorker>();
+        services.AddHostedService<ImageRefreshWorker>();
 
         services.AddAdmin(builder.Environment);
         ProxySettings proxy = builder.Configuration.GetSection("ForwardedHeaders").Get<ProxySettings>() ?? new();
@@ -60,6 +61,7 @@ public static class SiteRegistration
         services.AddScoped<DetailsService>();
         services.AddScoped<DiscussionService>();
         services.AddScoped<ImageService>();
+        services.AddScoped<ImageCatalog>();
     }
 
     /// <summary>Сохраняет ключи и версию сеансов вне статических файлов сайта.</summary>

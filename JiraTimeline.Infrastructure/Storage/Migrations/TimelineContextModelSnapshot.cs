@@ -42,6 +42,11 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
                     b.Property<byte[]>("Image")
                         .HasColumnType("bytea");
 
+                    b.Property<string>("ImageVersion")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("encode(sha256(\"Image\"), 'hex')", true);
+
                     b.Property<string>("MediaType")
                         .HasColumnType("text");
 
@@ -145,6 +150,11 @@ namespace JiraTimeline.Infrastructure.Storage.Migrations
 
                     b.Property<byte[]>("Image")
                         .HasColumnType("bytea");
+
+                    b.Property<string>("ImageVersion")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("text")
+                        .HasComputedColumnSql("encode(sha256(\"Image\"), 'hex')", true);
 
                     b.Property<DateTimeOffset?>("LoadedAt")
                         .HasColumnType("timestamp with time zone");

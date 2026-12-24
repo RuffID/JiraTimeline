@@ -33,6 +33,7 @@ public static class StorageRegistration
         services.AddScoped<IScheduleStore, ScheduleStore>();
         services.AddScoped<IWebhookStore, WebhookInbox>();
         services.AddScoped<IIconStore, IconStore>();
+        services.AddScoped<IImageIndex, ImageIndex>();
 
         services.AddRelationalMaintenance<TimelineContext>();
         services.AddScoped<IPostgresTools, PostgresTools>();

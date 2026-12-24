@@ -295,7 +295,7 @@ public class DiscussionTests
             "/rest/api/3/attachment/content/82?redirect=false"], files.Paths);
     }
 
-    /// <summary>Повторный показ не продлевает срок хранения иконки.</summary>
+    /// <summary>Устаревший файл сразу доступен, фоновый проход обновляет его отдельно.</summary>
     [Fact]
     public async Task RefreshesIconAfterFifteenMinutes()
     {
@@ -319,11 +319,29 @@ public class DiscussionTests
 
         // Act
         cache.Now = cache.Now.AddMinutes(1);
+        JiraImage? stale = await service.TypeIconAsync(Admin, "10001", ct);
+
+        // Assert
+        Assert.Same(first, stale);
+        Assert.Single(files.Paths);
+
+        // Arrange
+        JiraReader source = new(new HttpApiClient(http, NullLogger<HttpApiClient>.Instance),
+            Options.Create(new JiraOptions { Site = "https://example.atlassian.net" }));
+        ImageIndexStub index = new();
+        index.Due.Icons.Add(new IconKey(source.Site, IconKind.IssueType, "10001"));
+        index.Due.Icons.Add(new IconKey("other", IconKind.Project, "10001"));
+        AvatarStoreStub store = new(false);
+        ImageCatalog catalog = new(source, index, service, new DetailsService(source, store, store, cache), cache);
+
+        // Act
+        await catalog.RefreshAsync(ct);
         JiraImage? refreshed = await service.TypeIconAsync(Admin, "10001", ct);
 
         // Assert
         Assert.NotNull(refreshed);
         Assert.NotSame(first, refreshed);
+        Assert.Equal(DateTimeOffset.UnixEpoch, index.IconsBefore);
         Assert.Equal(2, files.Paths.Count);
     }
 

@@ -1,6 +1,6 @@
 import type { Report, Session, SyncState, ScheduleSettings } from "../api/models.js";
 import { dateLabel, el } from "../shared/dom.js";
-import { watchIdentityImages } from "../shared/identityImages.js";
+import { refreshIdentityImages, watchIdentityImages } from "../shared/identityImages.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
 import { needsReport, readPeriod } from "../state/publication.js";
@@ -131,6 +131,7 @@ async function load(id: number) {
 async function status(id: number) {
     const state = await sendJsonRequest<SyncState>("Status");
     if (id !== epoch) return;
+    refreshIdentityImages();
     if (state.running) {
         setSyncBusy(true);
         const prefix = state.scheduled ? "По расписанию · " : "";
@@ -162,11 +163,16 @@ async function refreshSession() {
     const id = ++epoch;
     const current = await sendJsonRequest<Session>("Session");
     if (id !== epoch) return;
+    if (session && session.imageScope !== current.imageScope) {
+        clearSession();
+        return;
+    }
     session = current;
     if (!session.authenticated) {
         clearSession();
         return;
     }
+    stopImages ??= watchIdentityImages(session.imageScope, clearSession);
     el("app").hidden = false;
     const url = el("app").dataset.hubUrl;
     if (url && !stopUpdates) stopUpdates = watchReport(url, publication);
@@ -233,7 +239,6 @@ async function sync(handler: "Sync" | "Restore" | "RefreshIssue" = "Sync", form?
 }
 
 function init() {
-    stopImages = watchIdentityImages();
     bindExport(() => session.token, notice, clearSession);
     bindDashboard(() => void action(() => reload(++epoch)), clearSession);
     el("issue-refresh").onclick = () => {

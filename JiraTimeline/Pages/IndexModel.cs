@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Export;
@@ -12,7 +13,7 @@ namespace JiraTimeline.Pages;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery csrf,
     ScheduleService schedule, DetailsService details, DiscussionService discussion, ImageService images,
-    ReportExport export) : PageModel
+    ReportExport export, ImageCatalog catalog) : PageModel
 {
     // Прозрачный GIF 1×1 позволяет показать инициалы при недоступности аватара.
     private static readonly byte[] EMPTY_AVATAR = Convert.FromBase64String(
@@ -50,7 +51,15 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     public JsonResult OnGetSession()
     {
         string? token = csrf.GetAndStoreTokens(HttpContext).RequestToken;
-        return new JsonResult(new { success = true, data = new { token, authenticated = Dashboard.IsAdmin(User) } });
+        string? imageScope = catalog.Scope(User, User.FindFirst(AdminCredentials.VERSION_CLAIM)?.Value);
+
+        return new JsonResult(new { success = true, data = new { token, authenticated = Dashboard.IsAdmin(User), imageScope } });
+    }
+
+    /// <summary>Отдаёт версии картинок независимо от версии отчёта.</summary>
+    public async Task<JsonResult> OnGetImageVersionsAsync(CancellationToken ct)
+    {
+        return (await catalog.VersionsAsync(User, ct)).ToJson();
     }
 
     /// <summary>Возвращает только сохранённое описание выбранной редакции задачи.</summary>
@@ -98,13 +107,13 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
     /// <summary>Отдаёт иконку типа из Jira.</summary>
     public async Task<IActionResult> OnGetTypeIconAsync(string id, CancellationToken ct)
     {
-        return ImageResult(await images.TypeIconAsync(User, id, ct));
+        return ImageResult(await images.TypeIconAsync(User, id, ct), true);
     }
 
     /// <summary>Возвращает иконку проекта из справочника текущего сайта.</summary>
     public async Task<IActionResult> OnGetProjectIconAsync(string key, CancellationToken ct)
     {
-        return ImageResult(await images.ProjectIconAsync(User, key, ct));
+        return ImageResult(await images.ProjectIconAsync(User, key, ct), true);
     }
 
     /// <summary>Отдаёт изображение только из вложений выбранной задачи.</summary>
@@ -113,7 +122,8 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         return ImageResult(await images.AttachmentAsync(User, key, name, ct));
     }
 
-    private IActionResult ImageResult(JiraImage? image)
+    /// <summary>Помечает только иконки версией фактически переданных байтов.</summary>
+    private IActionResult ImageResult(JiraImage? image, bool versioned = false)
     {
         if (image is null)
         {
@@ -122,7 +132,18 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
 
         Response.Headers.XContentTypeOptions = "nosniff";
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        if (versioned)
+        {
+            SetImageVersion(image.Bytes);
+        }
+
         return File(image.Bytes, image.MediaType);
+    }
+
+    /// <summary>Версию берём из ответа, поскольку картинка могла измениться после чтения списка.</summary>
+    private void SetImageVersion(byte[] bytes)
+    {
+        Response.Headers["X-Image-Version"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
     /// <summary>Отдаёт администратору растровый аватар или прозрачную заглушку без записи её в кэш Jira.</summary>
@@ -139,6 +160,8 @@ public class IndexModel(AdminSession session, Dashboard dashboard, IAntiforgery 
         {
             return File(EMPTY_AVATAR, "image/gif");
         }
+
+        SetImageVersion(avatar.Bytes);
 
         return File(avatar.Bytes, avatar.MediaType);
     }

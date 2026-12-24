@@ -34,7 +34,7 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 /** Только небольшие растровые изображения отчёта. Ответы входа и вложения здесь не используются. */
-export async function downloadIcon(url: string, signal: AbortSignal): Promise<Blob> {
+export async function downloadIcon(url: string, signal: AbortSignal) {
     const response = await fetch(url, { method: "GET", mode: "same-origin", redirect: "error", cache: "no-store", signal });
     const limit = 256 * 1024;
     const type = response.headers.get("content-type")?.split(";")[0];
@@ -44,7 +44,11 @@ export async function downloadIcon(url: string, signal: AbortSignal): Promise<Bl
     }
     const file = await response.blob();
     if (!file.size || file.size > limit) throw new RequestError(response.status, "Некорректный размер иконки.");
-    return file;
+    const version = response.headers.get("X-Image-Version");
+    if (version !== null && !/^[a-f0-9]{64}$/.test(version)) {
+        throw new RequestError(response.status, "Некорректная версия иконки.");
+    }
+    return { file, version };
 }
 
 export async function downloadWorkbook(token: string, payload: ExportQuery, signal: AbortSignal): Promise<Blob> {

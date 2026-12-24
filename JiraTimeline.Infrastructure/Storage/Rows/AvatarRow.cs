@@ -8,6 +8,7 @@ public class AvatarRow
     public string? DisplayName { get; set; }
     public string? Url { get; set; }
     public byte[]? Image { get; set; }
+    public string? ImageVersion { get; private set; }
     public string? MediaType { get; set; }
     public DateTimeOffset? Checked { get; set; }
     public bool? Active { get; set; }

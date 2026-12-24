@@ -33,6 +33,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
     public DiscussionStoreStub Details { get; } = new();
     public ImageClient Transport { get; }
     public IconStoreStub Clock { get; } = new();
+    public ImageIndexStub ImageIndex { get; } = new();
     public DailySchedule Schedule { get; private set; } = new(false, new TimeOnly(3, 0), null);
     public DateOnly? Attempt { get; private set; }
     public IServiceProvider Services => _scope.ServiceProvider;
@@ -86,6 +87,7 @@ internal class PageServices : IAsyncDisposable, IScheduleStore
             services.AddSingleton<ICommentCache>(Details);
             services.AddSingleton<IUserStore>(Details);
             services.AddSingleton<IIconStore, IconStoreStub>();
+            services.AddSingleton<IImageIndex>(ImageIndex);
             services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<IHttpClientFactory>(Transport);
         }
