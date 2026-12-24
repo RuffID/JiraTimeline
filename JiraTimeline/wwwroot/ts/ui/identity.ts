@@ -1,4 +1,5 @@
 import { node } from "../shared/dom.js";
+import { setIdentityImage } from "../shared/identityImages.js";
 
 export function avatar(id: string | null, name: string, hideMissing = false) {
     const face = node("span", "face", name.split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase());
@@ -6,15 +7,18 @@ export function avatar(id: string | null, name: string, hideMissing = false) {
     if (!id) return face;
     const image = node("img");
     image.alt = "";
-    image.loading = "lazy";
-    const showFallback = () => (hideMissing ? face : image).remove();
+    const showFallback = () => {
+        if (hideMissing) face.remove();
+        else if (image.dataset.identity !== undefined) image.classList.remove("loaded");
+        else image.remove();
+    };
     image.onload = () => {
         // Прозрачная заглушка сервера оставляет инициалы видимыми.
         if (image.naturalWidth === 1 && image.naturalHeight === 1) showFallback();
         else image.classList.add("loaded");
     };
     image.onerror = showFallback;
-    image.src = "?" + new URLSearchParams({ handler: "Avatar", id });
+    setIdentityImage(image, "?" + new URLSearchParams({ handler: "Avatar", id }));
     face.append(image);
     return face;
 }
@@ -30,9 +34,12 @@ function icon(classes: string, name: string, query: Record<string, string>) {
     const image = node("img", classes);
     image.alt = "";
     image.title = name;
-    image.loading = "lazy";
-    image.onerror = () => image.remove();
-    image.src = "?" + new URLSearchParams(query);
+    image.onerror = () => {
+        if (image.dataset.identity !== undefined) image.style.visibility = "hidden";
+        else image.remove();
+    };
+    image.onload = () => { image.style.visibility = ""; };
+    setIdentityImage(image, "?" + new URLSearchParams(query));
     return image;
 }
 

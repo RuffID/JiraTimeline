@@ -35,12 +35,20 @@ test("фильтры автора и исполнителя запрашиваю
         popup.matches = () => true;
         list.querySelector = () => null;
         popup.dispatchEvent(new Event("toggle"));
+        const [photo] = list.querySelectorAll("img");
         assert.deepEqual(list.querySelectorAll("img").map(img => img.src), ["?handler=Avatar&id=b"]);
+        const replace = t.mock.method(list, "replaceChildren");
+        popup.dispatchEvent(new Event("toggle"));
+        assert.equal(replace.mock.callCount(), 0);
+        assert.equal(list.querySelectorAll("img")[0], photo);
         search.value = "анна";
         search.oninput();
         assert.equal(list.children.length, 1);
         assert.equal(list.children[0].children[0].textContent, "АИ");
         assert.equal(list.querySelectorAll("img").length, 0);
+        search.value = "";
+        search.oninput();
+        assert.equal(list.querySelectorAll("img")[0], photo);
     }
 
     participants[0].hasAvatar = true;

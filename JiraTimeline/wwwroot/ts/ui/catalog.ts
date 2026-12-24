@@ -24,7 +24,7 @@ function row(item: CatalogItem) {
             if (assigned) roles.push("Задач в исполнении · " + assigned);
             if (logs) roles.push("Списаний · " + logs);
             text.append(node("strong", "", name), node("small", "muted", roles.join("   /   ")));
-            line.append(avatar(id, name), text);
+            line.append(avatar(participants.get(id)?.hasAvatar === false ? null : id, name), text);
             break;
         }
         case "issue":
@@ -48,7 +48,9 @@ function row(item: CatalogItem) {
             break;
         case "log":
             text.append(node("strong", "", item.entry.author), node("small", "muted", item.issue.key + " · " + taskDate(item.entry.started)));
-            line.append(avatar(item.entry.authorId, item.entry.author), text, node("strong", "result", hours(item.entry.seconds)));
+            const author = item.entry.authorId;
+            line.append(avatar(participants.get(author)?.hasAvatar === false ? null : author, item.entry.author),
+                text, node("strong", "result", hours(item.entry.seconds)));
             break;
     }
     return line;

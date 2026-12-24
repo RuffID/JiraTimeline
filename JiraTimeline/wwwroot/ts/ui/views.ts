@@ -148,15 +148,23 @@ export function table(rows: Row[], filters: Filters) {
 export function options(data: Directory, projects: JiraProject[] | null, filters: Filters) {
     for (const key of facets) {
         const select = el<HTMLSelectElement>(key);
-        const items = data.choices[key].map(choiceOption);
+        const choices = data.choices[key];
         select.disabled = key === "project" && projects === null;
-        select.replaceChildren(new Option(select.disabled ? "Нет справочника" : "Все", ""), ...items);
-        const available = new Set(items.map(item => item.value));
+        const title = select.disabled ? "Нет справочника" : "Все";
+        const previous = select.options;
+        if (previous.length !== choices.length + 1 || previous[0]?.text !== title
+            || choices.some(([id, name, hint], i) => {
+                const option = previous[i + 1];
+                return option.value !== id || option.text !== name || option.dataset.hint !== (hint || undefined);
+            })) {
+            select.replaceChildren(new Option(title, ""), ...choices.map(choiceOption));
+        }
+        const available = new Set(choices.map(([id]) => id));
         const selected = filterValue(selectedValues(filters.values[key]).flatMap(value => {
             if (available.has(value)) return [value];
             if (key !== "type" && key !== "status") return [];
-            const matching = items.filter(option => option.text === value);
-            return matching.length === 1 ? [matching[0].value] : [];
+            const matching = choices.filter(([, name]) => name === value);
+            return matching.length === 1 ? [matching[0][0]] : [];
         }));
         if (selected) filters.values[key] = selected;
         else delete filters.values[key];

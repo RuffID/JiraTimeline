@@ -103,7 +103,9 @@ export function bindChoices() {
         controls.set(select, trigger);
 
         const visible = new Map<HTMLOptionElement, HTMLButtonElement>();
+        const buttons = new WeakMap<HTMLOptionElement, HTMLButtonElement>();
         let first: HTMLOptionElement | undefined;
+        let lastQuery: string | undefined;
         function markSelected() {
             let remaining = false;
             for (const [option, button] of visible) {
@@ -128,33 +130,49 @@ export function bindChoices() {
         }
         found.onclick = () => change();
 
+        function buttonFor(option: HTMLOptionElement) {
+            const existing = buttons.get(option);
+            if (existing) return existing;
+            const button = node("button", "", option.text);
+            decorate(button, select.id, option);
+            button.type = "button";
+            if (select.multiple) {
+                button.setAttribute("role", "checkbox");
+                button.onclick = () => change(option);
+            } else {
+                button.onclick = () => {
+                    popup.hidePopover();
+                    select.value = option.value;
+                    select.dispatchEvent(new Event("change", { bubbles: true }));
+                    trigger.focus({ preventScroll: true });
+                };
+            }
+            buttons.set(option, button);
+            return button;
+        }
+
         function populate() {
             const query = search.value.trim().toLocaleLowerCase("ru");
+            if (select.multiple && query === lastQuery && first === select.options[0]) {
+                markSelected();
+                list.scrollTop = 0;
+                return;
+            }
+            lastQuery = query;
             const items: HTMLButtonElement[] = [];
             first = select.options[0];
             visible.clear();
             for (const option of select.options) {
                 if (select.multiple && query && !option.value) continue;
                 if (option.disabled || !option.text.toLocaleLowerCase("ru").includes(query)) continue;
-                const button = node("button", "", option.text);
-                decorate(button, select.id, option);
-                button.type = "button";
-                if (select.multiple) {
-                    visible.set(option, button);
-                    button.setAttribute("role", "checkbox");
-                    button.onclick = () => change(option);
-                } else {
-                    button.setAttribute("aria-pressed", String(option.selected));
-                    button.onclick = () => {
-                        popup.hidePopover();
-                        select.value = option.value;
-                        select.dispatchEvent(new Event("change", { bubbles: true }));
-                        trigger.focus({ preventScroll: true });
-                    };
-                }
+                const button = buttonFor(option);
+                if (select.multiple) visible.set(option, button);
+                else button.setAttribute("aria-pressed", String(option.selected));
                 items.push(button);
             }
-            list.replaceChildren(...items);
+            if (items.length !== list.childElementCount || items.some((item, i) => item !== list.children[i])) {
+                list.replaceChildren(...items);
+            }
             if (select.multiple) {
                 found.hidden = !query || !items.length;
                 markSelected();

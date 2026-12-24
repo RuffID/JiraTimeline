@@ -33,6 +33,20 @@ async function readJson<T>(response: Response): Promise<T> {
     return unwrapOrThrow<T>(response, await response.json());
 }
 
+/** Только небольшие растровые изображения отчёта. Ответы входа и вложения здесь не используются. */
+export async function downloadIcon(url: string, signal: AbortSignal): Promise<Blob> {
+    const response = await fetch(url, { method: "GET", mode: "same-origin", redirect: "error", cache: "no-store", signal });
+    const limit = 256 * 1024;
+    const type = response.headers.get("content-type")?.split(";")[0];
+    if (!response.ok || !type || !/^image\/(png|jpeg|webp|gif|avif)$/.test(type)
+        || Number(response.headers.get("content-length")) > limit) {
+        throw new RequestError(response.status, "Не удалось загрузить иконку.");
+    }
+    const file = await response.blob();
+    if (!file.size || file.size > limit) throw new RequestError(response.status, "Некорректный размер иконки.");
+    return file;
+}
+
 export async function downloadWorkbook(token: string, payload: ExportQuery, signal: AbortSignal): Promise<Blob> {
     if (!token) throw new RequestError(401, "Войдите заново для выгрузки отчёта.");
     const mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";

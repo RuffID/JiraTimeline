@@ -78,6 +78,10 @@ test("поиск добавляет все совпадения, сохраня�
     const bug = list.children.find(item => item.textContent === "Баг");
     assert.equal(bug.getAttribute("role"), "checkbox");
     assert.equal(bug.firstElementChild.src, "?handler=TypeIcon&id=1");
+    const icon = bug.firstElementChild;
+    publish("v1");
+    assert.equal(list.children.find(item => item.textContent === "Баг"), bug);
+    assert.equal(bug.firstElementChild, icon);
     bug.click();
     assert.equal(bug.getAttribute("aria-checked"), "true");
     assert.equal(all.getAttribute("aria-checked"), "false");
@@ -100,6 +104,7 @@ test("поиск добавляет все совпадения, сохраня�
     assert.ok(list.children.every(item => item.getAttribute("aria-checked") === "true"));
     publish("v2", issues.filter(item => item.typeId !== "3"));
     assert.equal(list.children.length, 1);
+    assert.equal(list.children[0].firstElementChild.src, "?handler=TypeIcon&id=2");
     assert.equal(search.value, " ЗАДАЧ ");
     assert.equal(trigger.textContent, "Баг, Задача");
     assert.equal(field("issues").textContent, "2");

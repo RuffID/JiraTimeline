@@ -1,5 +1,6 @@
 import type { Report, Session, SyncState, ScheduleSettings } from "../api/models.js";
 import { dateLabel, el } from "../shared/dom.js";
+import { watchIdentityImages } from "../shared/identityImages.js";
 import { RequestError, sendJsonRequest } from "../shared/http.js";
 import { bindDashboard, reportQuery, setReport } from "./dashboard.js";
 import { needsReport, readPeriod } from "../state/publication.js";
@@ -17,6 +18,7 @@ let loaded: Report | undefined;
 let loading: AbortController | undefined;
 let refreshingKey: string | undefined;
 let stopUpdates: (() => void) | undefined;
+let stopImages: (() => void) | undefined;
 let pendingVersion: string | undefined;
 let signedOut = false;
 
@@ -71,6 +73,7 @@ async function action(work: () => Promise<void>) {
 function clearSession() {
     if (signedOut) return;
     signedOut = true;
+    stopImages?.();
     stopUpdates?.();
     clearDescription();
     refreshDiscussion(false);
@@ -230,6 +233,7 @@ async function sync(handler: "Sync" | "Restore" | "RefreshIssue" = "Sync", form?
 }
 
 function init() {
+    stopImages = watchIdentityImages();
     bindExport(() => session.token, notice, clearSession);
     bindDashboard(() => void action(() => reload(++epoch)), clearSession);
     el("issue-refresh").onclick = () => {

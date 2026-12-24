@@ -64,6 +64,10 @@ test("сессия, фильтры, обновление, настройки и 
     const now = new Date(2026, 2, 10, 12).getTime();
     t.mock.method(Date, "now", () => now);
     field("app").dataset.loginUrl = "/login";
+    const stopVisibility = t.mock.fn();
+    const stopChanges = t.mock.fn();
+    replaceGlobal(t, "IntersectionObserver", class { disconnect = stopVisibility; });
+    replaceGlobal(t, "MutationObserver", class { observe() {} disconnect = stopChanges; });
     field("table").dataset.view = "table";
     field("board").dataset.view = "board";
     field("projects").dataset.group = "projects";
@@ -196,6 +200,8 @@ test("сессия, фильтры, обновление, настройки и 
     const options = field("theme-options");
     options.onclick({ target: options.children.find(item => item.dataset.themeOption === "midnight") });
     await field("logout").onclick();
+    assert.equal(stopVisibility.mock.callCount(), 1);
+    assert.equal(stopChanges.mock.callCount(), 1);
     assert.equal(JSON.parse(saved.get(storageKey)).theme, "midnight");
     assert.equal(calls.at(-1).handler, "Logout");
     for (const index of [4, 5, 6, 8, 11, 13, 15]) {

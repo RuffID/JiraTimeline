@@ -56,6 +56,25 @@ test("при смене версии открытый справочник по�
     assert.equal(search.oninput, null);
 });
 
+test("справочники не запрашивают заведомо отсутствующие аватары пользователей и авторов", async t => {
+    const { field, timers } = installDom(t);
+    const people = [{ id: "a", hasAvatar: false }, { id: "b", hasAvatar: true }];
+    const catalogs = ["user", "log"].map(remote => ({ label: remote, title: remote, remote, count: 3 }));
+    bindCatalogs(async () => ({ count: 3, items: ["a", "b", "c"].map(key => ({
+        key, name: key, authorId: key, seconds: 60, started: "2026-03-01T10:00:00Z"
+    })) }));
+    showCatalogs(catalogs, "avatars", people);
+    const strip = field("catalog-strip");
+    for (const target of strip.children) {
+        strip.onclick({ target });
+        await runTimer(timers, 0);
+        const list = field("catalog-list");
+        assert.equal(list.children.length, 3);
+        assert.deepEqual(list.querySelectorAll("img").map(image => image.src), ["?handler=Avatar&id=b", "?handler=Avatar&id=c"]);
+        field("catalog").close();
+    }
+});
+
 test("перетаскивание не открывает справочник, локальный поиск не обращается к серверу", async t => {
     const { field, timers } = installDom(t);
     const fetch = t.mock.fn();
