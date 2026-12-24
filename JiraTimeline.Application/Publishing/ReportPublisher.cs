@@ -45,9 +45,12 @@ public class ReportPublisher(
     /// <inheritdoc />
     public async Task PublishAsync(ImportBatch batch, CancellationToken ct)
     {
+        PublicationPolicy.Validate(batch);
         Report report = batch.Report;
+
         await using ITransaction transaction = await unit.BeginAsync(ct);
-        Guid? version = await reports.StageReportAsync(batch, ct);
+
+        Guid? version = await StageAsync(batch, ct);
         if (report.ScheduledFor is DateOnly day)
         {
             await reports.MarkSuccessAsync(day, clock.GetUtcNow(), ct);
@@ -65,6 +68,35 @@ public class ReportPublisher(
         }
 
         await NotifyAsync(version);
+    }
+
+    /// <summary>Пустая сверка продвигает время, обновление справочника также меняет версию индекса.</summary>
+    private async Task<Guid?> StageAsync(ImportBatch batch, CancellationToken ct)
+    {
+        Report report = batch.Report;
+        if (batch.Originals is [] && report.Issues.Count == 0)
+        {
+            if (report.Projects is null)
+            {
+                await reports.AdvanceAsync(batch, null, ct);
+
+                return null;
+            }
+
+            List<JiraProject> saved = await reports.ProjectsAsync(report.Site, ct);
+            if (saved.ToHashSet().SetEquals(report.Projects))
+            {
+                Guid version = Guid.NewGuid();
+                await reports.AdvanceAsync(batch, version, ct);
+
+                return version;
+            }
+        }
+
+        PublicationState state = await reports.StateAsync(report.Site, ct);
+        PublicationChange change = PublicationPolicy.Plan(batch, state);
+
+        return await reports.StageReportAsync(batch, change, ct);
     }
 
     /// <summary>Сбой доставки после commit не превращает публикацию в ошибку импорта.</summary>
@@ -100,13 +132,43 @@ public class ReportPublisher(
         await UserWrites.WaitAsync(ct);
         try
         {
-            await profiles.StageAsync(site, users, fullImport, ct);
+            await StageProfilesAsync(site, users, fullImport, ct);
             await unit.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
         finally
         {
             UserWrites.Release();
+        }
+    }
+
+    /// <summary>Совмещает данные импорта или обсуждения с известными профилями под блокировкой записи.</summary>
+    private async Task StageProfilesAsync(string site, IReadOnlyCollection<JiraUser> users, bool fullImport,
+        CancellationToken ct)
+    {
+        string[]? ids = null;
+        if (!fullImport)
+        {
+            ids = users.Select(user => user.AccountId).ToArray();
+        }
+
+        Dictionary<string, StoredProfile> existing = await profiles.ReadAsync(site, ids, ct);
+        List<JiraUser> added = [];
+        foreach (JiraUser user in users)
+        {
+            if (existing.TryGetValue(user.AccountId, out StoredProfile? saved))
+            {
+                profiles.Update(site, saved, saved.Merge(user, fullImport));
+            }
+            else
+            {
+                added.Add(user);
+            }
+        }
+
+        if (added.Count > 0)
+        {
+            profiles.Add(site, added);
         }
     }
 }

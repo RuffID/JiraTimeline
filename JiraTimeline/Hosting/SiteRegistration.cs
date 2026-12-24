@@ -182,6 +182,10 @@ public static class SiteRegistration
 
         services.AddSingleton(TimeProvider.System);
         services.AddPostgreSql(connection, directory);
+        services.AddScoped<SiteBinding>();
+        services.AddScoped<IReportStore, ReportReader>();
+        services.AddScoped<ICommentCache, CommentCacheService>();
+        services.AddScoped<IWebhookInbox, WebhookService>();
         services.AddScoped<IReportPublisher, ReportPublisher>();
         services.AddScoped<IUserStore, ReportPublisher>();
         services.AddHostedService<DatabaseInitializationHostedService>();

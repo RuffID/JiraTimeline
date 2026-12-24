@@ -72,7 +72,10 @@ public class RegistrationTests
 
         // Assert
         Assert.IsType<PageResult>(page.OnGet());
-        Assert.IsType<ReportStore>(services.GetRequiredService<IReportStore>());
+        Assert.IsType<ReportReader>(services.GetRequiredService<IReportStore>());
+        Assert.IsType<ReportStore>(services.GetRequiredService<IReportQueries>());
+        Assert.IsType<SiteRegistry>(services.GetRequiredService<ISiteRegistry>());
+        Assert.NotNull(services.GetRequiredService<SiteBinding>());
         Assert.IsType<ReportPublisher>(services.GetRequiredService<IReportPublisher>());
         Assert.IsType<ReportPublisher>(services.GetRequiredService<IUserStore>());
         Assert.IsType<TimelineUnitOfWork>(services.GetRequiredService<IUnitOfWorkScope>());
@@ -81,7 +84,8 @@ public class RegistrationTests
         Assert.IsType<SyncService>(services.GetRequiredService<SyncService>());
         Assert.IsType<ScheduleStore>(services.GetRequiredService<IScheduleStore>());
         Assert.IsType<DetailStore>(services.GetRequiredService<IDetailStore>());
-        Assert.IsType<CommentCache>(services.GetRequiredService<ICommentCache>());
+        Assert.IsType<CommentCacheService>(services.GetRequiredService<ICommentCache>());
+        Assert.IsType<CommentCache>(services.GetRequiredService<ICommentRepository>());
         Assert.False(services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently);
         Assert.Collection(workers.Where(worker => worker.GetType().Assembly == typeof(SiteRegistration).Assembly),
             item => Assert.IsType<DatabaseInitializationHostedService>(item),
@@ -89,7 +93,8 @@ public class RegistrationTests
             item => Assert.IsType<SyncWorker>(item),
             item => Assert.IsType<ScheduleWorker>(item),
             item => Assert.IsType<WebhookWorker>(item));
-        Assert.IsType<WebhookInbox>(services.GetRequiredService<IWebhookInbox>());
+        Assert.IsType<WebhookService>(services.GetRequiredService<IWebhookInbox>());
+        Assert.IsType<WebhookInbox>(services.GetRequiredService<IWebhookStore>());
         Assert.Equal("https://example.atlassian.net/rest/api/3/", client.BaseAddress?.AbsoluteUri);
         Assert.Equal("Basic", client.DefaultRequestHeaders.Authorization?.Scheme);
         Assert.Equal("application/json", Assert.Single(client.DefaultRequestHeaders.Accept).MediaType);

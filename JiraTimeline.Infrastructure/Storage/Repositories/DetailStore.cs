@@ -10,6 +10,7 @@ namespace JiraTimeline.Infrastructure.Storage;
 public class DetailStore(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
+    IContextGetItemByPredicateRepository<AvatarRow, TimelineContext> reader,
     IContextQueryRepository<AvatarRow, TimelineContext> avatars) : IDetailStore
 {
     /// <inheritdoc />
@@ -53,8 +54,8 @@ public class DetailStore(
     /// <inheritdoc />
     public async Task<AvatarSource?> FindAsync(string site, string id, CancellationToken ct)
     {
-        AvatarRow? row = await avatars.Query(asNoTracking: true)
-            .SingleOrDefaultAsync(item => item.Site == site && item.Id == id, ct);
+        AvatarRow? row = await reader.GetItemByPredicateAsync(item => item.Site == site && item.Id == id,
+            asNoTracking: true, ct: ct);
         if (string.IsNullOrWhiteSpace(row?.Url))
         {
             return null;

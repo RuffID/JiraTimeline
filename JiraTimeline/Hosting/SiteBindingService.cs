@@ -1,5 +1,5 @@
+using JiraTimeline.Application;
 using JiraTimeline.Infrastructure.Jira;
-using JiraTimeline.Infrastructure.Storage;
 using Microsoft.Extensions.Options;
 
 namespace JiraTimeline.Hosting;

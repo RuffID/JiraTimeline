@@ -14,67 +14,50 @@ public class ProfileWriter(
     IContextQueryRepository<AvatarRow, TimelineContext> avatars,
     IContextCreateItemRepository<AvatarRow, TimelineContext> writer) : IProfileWriter
 {
-    /// <summary>Сохраняет известный статус при чтении обсуждений и сбрасывает кэш только при смене URL.</summary>
-    public async Task StageAsync(string site, IReadOnlyCollection<JiraUser> users, bool fullImport, CancellationToken ct)
+    /// <inheritdoc />
+    public Task<Dictionary<string, StoredProfile>> ReadAsync(string site, string[]? ids, CancellationToken ct)
     {
         IQueryable<AvatarRow> rows = avatars.Query(asNoTracking: true).Where(row => row.Site == site);
-        if (!fullImport)
+        if (ids is not null)
         {
-            string[] ids = users.Select(user => user.AccountId).ToArray();
             rows = rows.Where(row => ids.Contains(row.Id));
         }
 
-        Dictionary<string, AvatarRow> existing = await rows.Select(row => new AvatarRow
-        {
-            Id = row.Id, Site = row.Site, DisplayName = row.DisplayName, Url = row.Url, Active = row.Active,
-            AccountType = row.AccountType
-        }).ToDictionaryAsync(row => row.Id, ct);
-        List<AvatarRow> added = [];
-        foreach (JiraUser user in users)
-        {
-            if (!existing.TryGetValue(user.AccountId, out AvatarRow? saved))
-            {
-                added.Add(new AvatarRow
-                {
-                    Id = user.AccountId, Site = site, DisplayName = user.DisplayName,
-                    Url = user.AvatarUrl, Active = user.Active, AccountType = user.AccountType
-                });
-                continue;
-            }
-
-            StageExisting(context, saved, user, fullImport);
-        }
-
-        if (added.Count > 0)
-        {
-            writer.CreateRange(added);
-        }
+        return rows.Select(row => new StoredProfile(row.Id, row.DisplayName, row.Url, row.Active, row.AccountType))
+            .ToDictionaryAsync(profile => profile.AccountId, ct);
     }
 
-    /// <summary>Отмечает изменённые поля, не записывая ранее не загруженные байты при прежнем адресе.</summary>
-    public static void StageExisting(IUnitOfWorkContext<TimelineContext> context, AvatarRow saved, JiraUser user, bool fullImport)
+    /// <inheritdoc />
+    public void Add(string site, IReadOnlyList<JiraUser> users)
     {
-        string? url = user.AvatarUrl;
-        if (!fullImport && string.IsNullOrWhiteSpace(url))
+        writer.CreateRange(users.Select(user => new AvatarRow
         {
-            url = saved.Url;
-        }
+            Id = user.AccountId, Site = site, DisplayName = user.DisplayName,
+            Url = user.AvatarUrl, Active = user.Active, AccountType = user.AccountType
+        }).ToList());
+    }
 
-        bool? active = user.Active ?? saved.Active;
-        string? accountType = user.AccountType ?? saved.AccountType;
-        if (saved.DisplayName == user.DisplayName && saved.Url == url && saved.Active == active
-            && saved.AccountType == accountType)
+    /// <inheritdoc />
+    public void Update(string site, StoredProfile original, JiraUser user)
+    {
+        if (original.DisplayName == user.DisplayName && original.AvatarUrl == user.AvatarUrl
+            && original.Active == user.Active && original.AccountType == user.AccountType)
         {
             return;
         }
 
+        AvatarRow saved = new()
+        {
+            Id = original.AccountId, Site = site, DisplayName = original.DisplayName,
+            Url = original.AvatarUrl, Active = original.Active, AccountType = original.AccountType
+        };
         EntityEntry<AvatarRow> entry = context.Attach(saved);
         saved.DisplayName = user.DisplayName;
-        saved.Active = active;
-        saved.AccountType = accountType;
-        if (saved.Url != url)
+        saved.Active = user.Active;
+        saved.AccountType = user.AccountType;
+        if (saved.Url != user.AvatarUrl)
         {
-            saved.Url = url;
+            saved.Url = user.AvatarUrl;
             saved.Image = null;
             saved.MediaType = null;
             saved.Checked = null;

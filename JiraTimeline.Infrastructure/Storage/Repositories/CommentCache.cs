@@ -1,11 +1,10 @@
+using System.Linq.Expressions;
 using System.Text.Json;
-using EFCoreLibrary.Abstractions.Database;
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
@@ -13,8 +12,8 @@ namespace JiraTimeline.Infrastructure.Storage;
 public class CommentCache(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
     IContextQueryRepository<CommentRow, TimelineContext> comments,
-    IContextCreateItemRepository<CommentRow, TimelineContext> writer,
-    IUnitOfWorkContext<TimelineContext> context) : ICommentCache
+    IContextGetItemByPredicateRepository<CommentRow, TimelineContext> reader,
+    IContextCreateItemRepository<CommentRow, TimelineContext> writer) : ICommentRepository
 {
     /// <inheritdoc />
     public async Task<CachedComment<IReadOnlyList<JiraDiscussionItem>>?> SnapshotAsync(
@@ -74,7 +73,7 @@ public class CommentCache(
     /// <inheritdoc />
     public async Task<CachedComment<T>?> FindAsync<T>(CommentKey key, CancellationToken ct) where T : notnull
     {
-        CommentRow? row = await ByKey(key).SingleOrDefaultAsync(ct);
+        CommentRow? row = await reader.GetItemByPredicateAsync(ByKey(key), asNoTracking: true, ct: ct);
         if (row is null)
         {
             return null;
@@ -82,51 +81,38 @@ public class CommentCache(
 
         T value = JsonSerializer.Deserialize<T>(row.Payload)
             ?? throw new InvalidDataException("Пустое содержимое кэша комментариев.");
+
         return new CachedComment<T>(value, row.LoadedAt);
     }
 
     /// <inheritdoc />
-    public async Task<CachedComment<T>> SaveAsync<T>(CommentKey key, CachedComment<T> data, DateTimeOffset? previous,
+    public void Add<T>(CommentKey key, CachedComment<T> data) where T : notnull
+    {
+        writer.Create(new CommentRow
+        {
+            Site = key.Site, IssueId = key.IssueId, WorklogId = key.WorklogId,
+            Start = key.Start, Descending = key.Descending,
+            Payload = JsonSerializer.Serialize(data.Value), LoadedAt = data.LoadedAt
+        });
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryUpdateAsync<T>(CommentKey key, CachedComment<T> data, DateTimeOffset previous,
         CancellationToken ct) where T : notnull
     {
         string payload = JsonSerializer.Serialize(data.Value);
-        if (previous is not null)
-        {
-            int changed = await ByKey(key).Where(row => row.LoadedAt == previous)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Payload, payload)
-                    .SetProperty(row => row.LoadedAt, data.LoadedAt), ct);
-            if (changed == 1)
-            {
-                return data;
-            }
-        }
-        else
-        {
-            CommentRow row = new()
-            {
-                Site = key.Site, IssueId = key.IssueId, WorklogId = key.WorklogId,
-                Start = key.Start, Descending = key.Descending, Payload = payload, LoadedAt = data.LoadedAt
-            };
-            writer.CreateRange([row]);
-            try
-            {
-                await context.SaveChangesAsync(ct);
-                return data;
-            }
-            catch (DbUpdateException error) when (error.InnerException is PostgresException
-                { SqlState: PostgresErrorCodes.UniqueViolation, TableName: "ViewedComments" })
-            {
-                // Два первых просмотра одновременно. Оставляем уже записанный ответ.
-                error.Entries.Single().State = EntityState.Detached;
-            }
-        }
 
-        return await FindAsync<T>(key, ct) ?? throw new DbUpdateConcurrencyException("Запись кэша исчезла.");
+        int changed = await comments.Query().Where(ByKey(key)).Where(row => row.LoadedAt == previous)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Payload, payload)
+                .SetProperty(row => row.LoadedAt, data.LoadedAt), ct);
+
+        return changed == 1;
     }
 
-    private IQueryable<CommentRow> ByKey(CommentKey key)
+    /// <summary>Сопоставляет все части первичного ключа страницы или списания.</summary>
+    private static Expression<Func<CommentRow, bool>> ByKey(CommentKey key)
     {
-        return comments.Query(asNoTracking: true).Where(row => row.Site == key.Site && row.IssueId == key.IssueId
-            && row.WorklogId == key.WorklogId && row.Start == key.Start && row.Descending == key.Descending);
+        return row => row.Site == key.Site && row.IssueId == key.IssueId && row.WorklogId == key.WorklogId
+            && row.Start == key.Start && row.Descending == key.Descending;
     }
 }

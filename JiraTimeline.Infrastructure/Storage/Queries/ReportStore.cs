@@ -1,23 +1,19 @@
-using System.Data;
 using System.Linq.Expressions;
-using EFCoreLibrary.Abstractions.Database;
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
 using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace JiraTimeline.Infrastructure.Storage;
 
 /// <summary>Читает согласованный снимок отчёта, версии и справочников.</summary>
 public class ReportStore(
     IContextQueryRepository<ImportRow, TimelineContext> imports,
-    IContextQueryRepository<ProjectCatalogRow, TimelineContext> catalogs,
+    IContextGetItemByPredicateRepository<ProjectCatalogRow, TimelineContext> catalogs,
     IContextQueryRepository<PublicationRow, TimelineContext> publications,
-    CatalogReader directory,
-    IUnitOfWorkContext<TimelineContext> unit) : IReportStore
+    CatalogReader directory) : IReportQueries
 {
     /// <inheritdoc />
     public Task<SyncCheckpoint?> CheckpointAsync(string site, CancellationToken ct)
@@ -69,7 +65,7 @@ public class ReportStore(
     }
 
     /// <summary>Применяет период и ограничение размера страницы в БД до загрузки графа.</summary>
-    public static Expression<Func<ImportRow, Report>> Summary(ReportWindow? window)
+    internal static Expression<Func<ImportRow, Report>> Summary(ReportWindow? window)
     {
         DateTimeOffset start = window?.Start ?? DateTimeOffset.MinValue;
         DateTimeOffset end = window?.End ?? DateTimeOffset.MaxValue;
@@ -101,46 +97,33 @@ public class ReportStore(
     }
 
     /// <inheritdoc />
-    public async Task<Report> LoadAsync(string site, CancellationToken ct, ReportWindow? window = null)
+    public Task<Publication> PublicationAsync(string site, CancellationToken ct)
     {
-        // Оба запроса видят одну версию данных, даже если одновременно завершается импорт.
-        await using IDbContextTransaction transaction = await unit.Database
-            .BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-
-        Publication state = await publications.Query(asNoTracking: true)
+        return publications.Query(asNoTracking: true)
             .Where(row => row.Site == site)
             .Select(row => new Publication(row.Version, row.PreviousUpdated, row.Warning)).SingleAsync(ct);
-        ProjectCatalogRow? catalog = null;
-        ReportIndex? index = null;
-        if (window is null || window.Offset == 0)
-        {
-            catalog = await catalogs.Query(asNoTracking: true).Where(row => row.Site == site)
-                .Include(row => row.Projects).SingleOrDefaultAsync(ct);
-            if (window?.Version != state.Version)
-            {
-                index = await directory.IndexAsync(site, ct);
-            }
-        }
+    }
 
-        // Не читаем тексты списаний и изображения при открытии отчёта.
-        Report? snapshot = await imports.Query(asNoTracking: true)
-            .Where(row => row.Site == site)
-            .Select(Summary(window))
-            .AsSingleQuery()
-            .SingleOrDefaultAsync(ct);
-        await transaction.CommitAsync(ct);
+    /// <inheritdoc />
+    public async Task<List<JiraProject>?> ProjectsAsync(string site, CancellationToken ct)
+    {
+        ProjectCatalogRow? catalog = await catalogs.GetItemByPredicateAsync(row => row.Site == site,
+            asNoTracking: true, include: query => query.Include(row => row.Projects), ct: ct);
 
-        List<JiraProject>? projects = catalog?.Projects
-            .Select(project => new JiraProject(project.Id, project.Key, project.Name)).ToList();
-        IReadOnlyList<Issue> tasks = snapshot?.Issues ?? [];
-        return new Report(site, snapshot?.Updated, tasks.Take(ReportWindow.PAGE_SIZE).ToList(), projects)
-        {
-            Version = state.Version,
-            More = tasks.Count > ReportWindow.PAGE_SIZE,
-            Index = index,
-            Warning = state.Warning,
-            PreviousUpdated = state.PreviousUpdated
-        };
+        return catalog?.Projects.Select(project => new JiraProject(project.Id, project.Key, project.Name)).ToList();
+    }
+
+    /// <inheritdoc />
+    public Task<ReportIndex> IndexAsync(string site, CancellationToken ct)
+    {
+        return directory.IndexAsync(site, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<Report?> PageAsync(string site, ReportWindow? window, CancellationToken ct)
+    {
+        return imports.Query(asNoTracking: true).Where(row => row.Site == site)
+            .Select(Summary(window)).AsSingleQuery().SingleOrDefaultAsync(ct);
     }
 
     /// <inheritdoc />

@@ -21,17 +21,17 @@ public static class StorageRegistration
         services.AddEfCoreContext<TimelineContext, TimelineContext>();
         services.AddEfCoreBaseRepositories<TimelineContext>();
 
-        services.AddScoped<SiteBinding>();
+        services.AddScoped<ISiteRegistry, SiteRegistry>();
         services.AddScoped<IUnitOfWorkScope, TimelineUnitOfWork>();
         services.AddScoped<IssueDeltaWriter>();
         services.AddScoped<IReportWriter, ReportWriter>();
         services.AddScoped<IProfileWriter, ProfileWriter>();
         services.AddScoped<CatalogReader>();
-        services.AddScoped<IReportStore, ReportStore>();
+        services.AddScoped<IReportQueries, ReportStore>();
         services.AddScoped<IDetailStore, DetailStore>();
-        services.AddScoped<ICommentCache, CommentCache>();
+        services.AddScoped<ICommentRepository, CommentCache>();
         services.AddScoped<IScheduleStore, ScheduleStore>();
-        services.AddScoped<IWebhookInbox, WebhookInbox>();
+        services.AddScoped<IWebhookStore, WebhookInbox>();
         services.AddScoped<IIconStore, IconStore>();
 
         services.AddRelationalMaintenance<TimelineContext>();

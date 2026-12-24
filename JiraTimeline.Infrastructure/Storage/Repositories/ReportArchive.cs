@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using JiraTimeline.Application;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Infrastructure.Storage.Rows;
 

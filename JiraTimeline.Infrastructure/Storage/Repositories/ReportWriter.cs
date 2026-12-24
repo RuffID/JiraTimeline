@@ -1,7 +1,6 @@
 using EFCoreLibrary.Abstractions.Database.Repository.Base;
 using JiraTimeline.Application.Models;
 using JiraTimeline.Application.Publishing;
-using JiraTimeline.Domain;
 using JiraTimeline.Infrastructure.Storage.Rows;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,47 +35,49 @@ public class ReportWriter(
     }
 
     /// <inheritdoc />
-    public async Task<Guid?> StageReportAsync(ImportBatch batch, CancellationToken ct)
+    public Task<PublicationState> StateAsync(string site, CancellationToken ct)
+    {
+        IQueryable<ImportRow> current = imports.Query(asNoTracking: true);
+
+        return publications.Query(asNoTracking: true).Where(row => row.Site == site)
+            .LeftJoin(current, row => row.Site, row => row.Site,
+                (publication, snapshot) => new PublicationState(publication.Version, publication.Warning,
+                    publication.Previous != null, (DateTimeOffset?)snapshot!.Updated, snapshot.SyncStarted,
+                    snapshot.Issues.Count, snapshot.Issues.SelectMany(issue => issue.Entries).Count()))
+            .SingleAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task AdvanceAsync(ImportBatch batch, Guid? version, CancellationToken ct)
+    {
+        if (version is Guid next)
+        {
+            int changed = await publications.Query().Where(row => row.Site == batch.Report.Site)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next), ct);
+            if (changed != 1)
+            {
+                throw new DbUpdateConcurrencyException("Не найдена привязка текущего сайта.");
+            }
+        }
+
+        await AdvanceAsync(batch, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<Guid> StageReportAsync(ImportBatch batch, PublicationChange change, CancellationToken ct)
     {
         Report report = batch.Report;
-        if (batch.IssueVersion is not null)
-        {
-            bool changesImport = report.Projects is not null || report.ScheduledFor is not null
-                || batch.Checkpoint is not null || batch.ExpectedStart is not null;
-            bool insert = batch.Originals is [] && report.Issues is [Issue added] && !string.IsNullOrWhiteSpace(added.JiraId);
-            if (changesImport || batch.IssueVersion == Guid.Empty || !insert && batch.Originals is not [_]
-                || report.Issues.Count > 1)
-            {
-                throw new InvalidOperationException("Недопустимый состав обновления одной задачи.");
-            }
-
-            if (batch.Originals is [Issue original] && report.Issues is [Issue updated]
-                && (original.JiraId != null && original.JiraId != updated.JiraId
-                || original.JiraId == null && original.Key != updated.Key))
-            {
-                throw new InvalidOperationException("Обновление относится к другой задаче.");
-            }
-        }
-        else if (batch.Originals is null)
-        {
-            ArgumentNullException.ThrowIfNull(report.Projects);
-        }
-        else if (batch.Checkpoint is null || batch.ExpectedStart is null)
-        {
-            throw new InvalidOperationException("Для частичной загрузки требуется исходная точка синхронизации.");
-        }
-
         ImportRow snapshot = new()
         {
             Site = report.Site,
             SyncStarted = batch.Checkpoint?.Started,
             FullStarted = batch.Checkpoint?.Full,
             DirectoryStarted = batch.Checkpoint?.Directory,
-            Updated = report.Updated ?? throw new InvalidOperationException("Отсутствует дата импорта."),
+            Updated = report.Updated!.Value,
             Issues = report.Issues.Select(ToRow).ToList()
         };
 
-        return await PublishAsync(snapshot, report.Projects, false, ct, batch.IssueVersion, batch);
+        return PublishAsync(snapshot, report.Projects, change, ct, batch);
     }
 
     /// <inheritdoc />
@@ -98,89 +99,42 @@ public class ReportWriter(
         }
 
         ReportArchive archive = ReportArchive.Unpack(previous, site);
-        return await PublishAsync(archive.Snapshot, archive.Projects, true, ct, expected);
+        DateTimeOffset? updated = await imports.Query(asNoTracking: true).Where(row => row.Site == site)
+            .Select(row => (DateTimeOffset?)row.Updated).SingleOrDefaultAsync(ct);
+        PublicationChange change = new(expected, updated, null, PreserveBackup: false, ReplaceAll: true);
+
+        return await PublishAsync(archive.Snapshot, archive.Projects, change, ct);
     }
 
-    /// <summary>Архивирует целый отчёт до записи изменений. Пустая проверка не вытесняет резервную копию.</summary>
-    private async Task<Guid?> PublishAsync(ImportRow snapshot, IReadOnlyList<JiraProject>? projects, bool restore,
-        CancellationToken ct, Guid? expected = null, ImportBatch? batch = null)
+    /// <summary>Применяет изменение к ожидаемой версии и сохраняет архив в той же транзакции.</summary>
+    private async Task<Guid> PublishAsync(ImportRow snapshot, IReadOnlyList<JiraProject>? projects,
+        PublicationChange change, CancellationToken ct, ImportBatch? batch = null)
     {
         string site = snapshot.Site;
         IQueryable<ImportRow> current = imports.Query(asNoTracking: true).Where(row => row.Site == site);
         IReadOnlyList<Issue>? originals = batch?.Originals;
-        if (originals is { Count: 0 } && snapshot.Issues.Count == 0)
-        {
-            if (projects is null)
-            {
-                await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
-                return null;
-            }
-
-            List<JiraProject> saved = await ProjectsAsync(site, ct);
-            if (saved.ToHashSet().SetEquals(projects))
-            {
-                // Справочник пользователей мог измениться. Сбрасываем клиентский индекс без замены архива.
-                Guid catalogVersion = Guid.NewGuid();
-                await publications.Query().Where(row => row.Site == site)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, catalogVersion), ct);
-                await AdvanceAsync(snapshot, batch!.ExpectedStart, ct);
-                return catalogVersion;
-            }
-        }
-
-        Guid version = expected ?? await publications.Query(asNoTracking: true)
-            .Where(row => row.Site == site).Select(row => row.Version).SingleAsync(ct);
-        var old = await current.Select(row => new
-        {
-            row.Updated,
-            row.SyncStarted,
-            Tasks = row.Issues.Count,
-            Logs = row.Issues.SelectMany(issue => issue.Entries).Count()
-        }).SingleOrDefaultAsync(ct);
-
-        // Пока нет полной основы, вебхук не должен вытеснить копию, на которую указывает предупреждение.
-        bool preserveBackup = batch?.IssueVersion is not null && old is { SyncStarted: null }
-            && await publications.Query(asNoTracking: true)
-                .AnyAsync(row => row.Site == site && row.Version == version && row.Warning != null && row.Previous != null, ct);
-        byte[]? previous = null;
-        string? warning = batch?.Report.Warning;
-        if (old is not null && !preserveBackup)
-        {
-            List<JiraProject> catalog = await ProjectsAsync(site, ct);
-            IAsyncEnumerable<IssueRow> stream = ArchiveIssues(current).AsAsyncEnumerable();
-            previous = await ReportArchive.PackAsync(site, old.Updated, stream, catalog, ct);
-            if (!restore)
-            {
-                int tasks = snapshot.Issues.Count;
-                int logs = snapshot.Issues.Sum(issue => issue.Entries.Count);
-                if (originals is not null)
-                {
-                    tasks += old.Tasks - originals.Count;
-                    logs += old.Logs - originals.Sum(issue => issue.Entries.Count);
-                }
-
-                string? decrease = Publication.Compare(old.Tasks, old.Logs, tasks, logs);
-                if (decrease is not null)
-                {
-                    warning = string.Join(" ", warning, decrease).TrimStart();
-                }
-            }
-        }
-
         Guid next = Guid.NewGuid();
-        IQueryable<PublicationRow> target = publications.Query().Where(row => row.Site == site && row.Version == version);
+        IQueryable<PublicationRow> target = publications.Query()
+            .Where(row => row.Site == site && row.Version == change.Expected);
+
         int changed;
-        if (preserveBackup)
+        if (change.PreserveBackup)
         {
             changed = await target.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next), ct);
         }
         else
         {
-            DateTimeOffset? previousUpdated = old?.Updated;
-            bool keepWarning = batch?.IssueVersion is not null && old?.SyncStarted is null;
+            byte[]? previous = null;
+            if (change.PreviousUpdated is DateTimeOffset updated)
+            {
+                List<JiraProject> catalog = await ProjectsAsync(site, ct);
+                IAsyncEnumerable<IssueRow> stream = ArchiveIssues(current).AsAsyncEnumerable();
+                previous = await ReportArchive.PackAsync(site, updated, stream, catalog, ct);
+            }
+
             changed = await target.ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Version, next)
-                .SetProperty(row => row.Previous, previous).SetProperty(row => row.PreviousUpdated, previousUpdated)
-                .SetProperty(row => row.Warning, row => keepWarning && row.Warning != null ? row.Warning : warning), ct);
+                .SetProperty(row => row.Previous, previous).SetProperty(row => row.PreviousUpdated, change.PreviousUpdated)
+                .SetProperty(row => row.Warning, change.Warning), ct);
         }
 
         if (changed != 1)
@@ -195,13 +149,11 @@ public class ReportWriter(
             await StageCatalogAsync(site, projects, ct);
         }
 
-        // Первая задача до полного импорта создаёт снимок без контрольной точки.
-        bool firstIssue = old is null && originals is [] && batch?.IssueVersion is not null;
-        if (originals is not null && !firstIssue)
+        if (originals is not null && !change.ReplaceAll)
         {
-            if (batch!.IssueVersion is null)
+            if (batch!.Checkpoint is not null)
             {
-                await AdvanceAsync(snapshot, batch.ExpectedStart, ct);
+                await AdvanceAsync(batch, ct);
             }
 
             await delta.StageAsync(site, originals, snapshot.Issues, ct);
@@ -220,6 +172,7 @@ public class ReportWriter(
         await StageIconsAsync(site, IconKind.IssueType, snapshot.Issues.Select(issue => issue.TypeId), ct);
         await imports.Query().Where(row => row.Site == site).ExecuteDeleteAsync(ct);
         writer.Create(snapshot);
+
         return next;
     }
 
@@ -258,19 +211,22 @@ public class ReportWriter(
     }
 
     /// <summary>Читает справочник проектов для сравнения и резервной копии.</summary>
-    private Task<List<JiraProject>> ProjectsAsync(string site, CancellationToken ct)
+    public Task<List<JiraProject>> ProjectsAsync(string site, CancellationToken ct)
     {
         return catalogs.Query(asNoTracking: true).Where(row => row.Site == site)
             .SelectMany(row => row.Projects).Select(row => new JiraProject(row.Id, row.Key, row.Name)).ToListAsync(ct);
     }
 
     /// <summary>Проверяет исходный проход, чтобы запоздалая запись не перескочила через изменения.</summary>
-    private async Task AdvanceAsync(ImportRow snapshot, DateTimeOffset? expected, CancellationToken ct)
+    private async Task AdvanceAsync(ImportBatch batch, CancellationToken ct)
     {
-        int changed = await imports.Query().Where(row => row.Site == snapshot.Site && row.SyncStarted == expected)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Updated, snapshot.Updated)
-                .SetProperty(row => row.SyncStarted, snapshot.SyncStarted)
-                .SetProperty(row => row.DirectoryStarted, snapshot.DirectoryStarted), ct);
+        Report report = batch.Report;
+        SyncCheckpoint checkpoint = batch.Checkpoint!;
+
+        int changed = await imports.Query().Where(row => row.Site == report.Site && row.SyncStarted == batch.ExpectedStart)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Updated, report.Updated!.Value)
+                .SetProperty(row => row.SyncStarted, checkpoint.Started)
+                .SetProperty(row => row.DirectoryStarted, checkpoint.Directory), ct);
         if (changed != 1)
         {
             throw new DbUpdateConcurrencyException("Исходный снимок изменился.");
@@ -278,7 +234,7 @@ public class ReportWriter(
     }
 
     /// <summary>Загружает задачи со списаниями без профилей и кэша комментариев.</summary>
-    public static IQueryable<IssueRow> ArchiveIssues(IQueryable<ImportRow> current)
+    internal static IQueryable<IssueRow> ArchiveIssues(IQueryable<ImportRow> current)
     {
         return current.SelectMany(row => row.Issues).Include(issue => issue.Entries).AsSingleQuery();
     }

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Security.Claims;
-using EFCoreLibrary.Abstractions.Database;
 using EFCoreLibrary.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 using HttpClientLibrary.Clients;
@@ -134,13 +133,14 @@ public class PublicationTests
         services.AddScoped(_ => new TimelineContextFactory().CreateDbContext([]));
         services.AddEfCoreContext<TimelineContext, TimelineContext>();
         services.AddEfCoreBaseRepositories<TimelineContext>();
+        services.AddScoped<ProfileWriter>();
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         using IServiceScope scope = provider.CreateScope();
         TimelineContext context = scope.ServiceProvider.GetRequiredService<TimelineContext>();
-        IUnitOfWorkContext<TimelineContext> unit = scope.ServiceProvider.GetRequiredService<IUnitOfWorkContext<TimelineContext>>();
+        ProfileWriter writer = scope.ServiceProvider.GetRequiredService<ProfileWriter>();
 
-        AvatarRow row = new() { Id = "a", Site = "site", DisplayName = "Old", Url = "/old", Active = false };
+        StoredProfile saved = new("a", "Old", "/old", false, "customer");
         string? url = null;
         if (replaced)
         {
@@ -148,10 +148,12 @@ public class PublicationTests
         }
 
         // Act
-        ProfileWriter.StageExisting(unit, row, new JiraUser("a", "New", url), false);
-        var entry = context.Entry(row);
+        writer.Update("site", saved, saved.Merge(new JiraUser("a", "New", url), false));
 
         // Assert
+        var entry = Assert.Single(context.ChangeTracker.Entries<AvatarRow>());
+        AvatarRow row = entry.Entity;
+        Assert.Equal("customer", row.AccountType);
         Assert.True(entry.Property(item => item.DisplayName).IsModified);
         Assert.False(row.Active);
         Assert.Equal(replaced, entry.Property(item => item.Url).IsModified);

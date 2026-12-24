@@ -10,6 +10,7 @@
   <Import Project="..\..\libs\JiraTimeline.Dependencies.props" />
   <Import Project="..\..\JiraTimeline.Testing.props" />
   <ItemGroup>
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" PrivateAssets="all" />
     <ProjectReference Include="..\..\JiraTimeline\JiraTimeline.csproj" />
   </ItemGroup>
   <ItemGroup>

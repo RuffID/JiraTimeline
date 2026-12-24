@@ -7,6 +7,7 @@
   </PropertyGroup>
   <Import Project="..\libs\JiraTimeline.Dependencies.props" />
   <ItemGroup>
+    <InternalsVisibleTo Include="JiraTimeline.Tests" />
     <ProjectReference Include="..\JiraTimeline.Application\JiraTimeline.Application.csproj" />
     <ProjectReference Include="..\JiraTimeline.Domain\JiraTimeline.Domain.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
