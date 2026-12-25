@@ -8,6 +8,9 @@ namespace JiraTimeline.Hosting;
 public class WebhookWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<WebhookWorker> logger)
     : BackgroundService
 {
+    internal const int POLL_SECONDS = 2;
+    private readonly WebhookQueueLog _queueLog = new(clock, logger);
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -29,7 +32,7 @@ public class WebhookWorker(IServiceScopeFactory scopes, TimeProvider clock, ILog
                 logger.LogError("Очередь вебхуков Jira недоступна. Тип ошибки {Kind}", failure.GetType().Name);
             }
 
-            await Task.Delay(TimeSpan.FromSeconds(2), clock, stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(POLL_SECONDS), clock, stoppingToken);
         }
     }
 
@@ -38,7 +41,8 @@ public class WebhookWorker(IServiceScopeFactory scopes, TimeProvider clock, ILog
     {
         await using AsyncServiceScope scope = scopes.CreateAsyncScope();
         IWebhookInbox inbox = scope.ServiceProvider.GetRequiredService<IWebhookInbox>();
-        WebhookBatch? batch = await inbox.NextAsync(ct);
+
+        WebhookBatch? batch = await _queueLog.ReadAsync(inbox, ct);
         if (batch is null)
         {
             return false;

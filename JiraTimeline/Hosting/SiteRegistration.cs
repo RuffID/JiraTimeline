@@ -17,11 +17,17 @@ namespace JiraTimeline.Hosting;
 /// <summary>Настраивает узел и разделяет конфигурацию интеграций и сайта.</summary>
 public static class SiteRegistration
 {
+    /// <summary>Применяет настройки Serilog и исключает дубли диагностики опроса очереди из всех журналов.</summary>
+    public static void ConfigureLogging(LoggerConfiguration log, IConfiguration configuration)
+    {
+        log.ReadFrom.Configuration(configuration).Filter.ByExcluding(WebhookQueueLog.IsDuplicate);
+    }
+
     /// <summary>Локальный обязательный файл не попадает в сборку и публикацию.</summary>
     public static void AddTimeline(this WebApplicationBuilder builder)
     {
         builder.Configuration.AddJsonFile("Config/config.json", optional: false, reloadOnChange: false);
-        builder.Host.UseSerilog((context, log) => log.ReadFrom.Configuration(context.Configuration));
+        builder.Host.UseSerilog((context, log) => ConfigureLogging(log, context.Configuration));
 
         IServiceCollection services = builder.Services;
         services.AddRazorPages();
